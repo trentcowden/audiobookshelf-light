@@ -79,6 +79,27 @@ class ProgressPolicyTest {
     }
 
     @Test
+    fun adoptsOnlyARealJumpFromTheServer() {
+        // Another device moved on: go there.
+        assertEquals(600_000, ProgressPolicy.adoptedPositionMs(600.0, 100_000))
+        // Within drift of where we are, or nothing newer on the server: stay.
+        assertNull(ProgressPolicy.adoptedPositionMs(102.0, 100_000))
+        assertNull(ProgressPolicy.adoptedPositionMs(null, 100_000))
+        // Backwards counts too (someone rewound elsewhere).
+        assertEquals(40_000, ProgressPolicy.adoptedPositionMs(40.0, 100_000))
+    }
+
+    @Test
+    fun playSeeksWhenThePlayerIsElsewhere() {
+        // The bug: the screen already showed the server's spot, so comparing
+        // with the screen skipped the seek. The player is what has to move.
+        assertTrue(ProgressPolicy.needsSeek(targetMs = 600_000, playerAtMs = 100_000))
+        assertFalse(ProgressPolicy.needsSeek(targetMs = 100_000, playerAtMs = 100_400))
+        assertTrue(ProgressPolicy.needsSeek(targetMs = 85_000, playerAtMs = 100_000)) // rewind after a pause
+        assertTrue(ProgressPolicy.needsSeek(targetMs = 0, playerAtMs = null)) // unknown: seek to be sure
+    }
+
+    @Test
     fun mapsMultiFileBooksOntoOneTimeline() {
         // Three files: 0–90 s, 90–180 s, 180–270.5 s.
         val starts = listOf(0.0, 90.0, 180.0)
@@ -191,6 +212,53 @@ class ProgressSyncTest {
         local.positions["b"] = before
         assertTrue(sync.tryReconcile("b", 1000.0).isFailure)
         assertEquals(before, local.positions["b"])
+    }
+
+    /**
+     * Paused here, listened on another device, came back: the phone takes the
+     * other device's spot and never sends its old one back.
+     */
+    @Test
+    fun resumingAfterAnotherDeviceKeepsItsProgress() = scope.runTest {
+        sync.adopt(PlaybackSession("s1", "b"))
+        // Listened to 100 s here, paused, and that reached the server.
+        sync.markSaved(-1)
+        sync.saveLocal("b", 100_000, 1000.0)
+        sync.syncNow("b", 100_000, 1000.0)
+        testScheduler.advanceUntilIdle()
+        server.calls.clear()
+        // Later, another device listens to 600 s.
+        clock += 30 * 60_000
+        server.progress = MediaProgress(libraryItemId = "b", currentTime = 600.0, lastUpdate = clock)
+        clock += 60_000
+        // Opening the player / pressing Play checks the server first.
+        val serverSec = sync.reconcile("b", 1000.0)
+        val adopted = ProgressPolicy.adoptedPositionMs(serverSec, shownMs = 100_000)
+        assertEquals(600_000, adopted)
+        sync.markSaved(adopted!!)
+        // Playback starts from there; nothing old goes up, and the next real
+        // progress is the new spot.
+        sync.saveLocal("b", 600_000, 1000.0)
+        sync.syncNow("b", 600_000, 1000.0)
+        testScheduler.advanceUntilIdle()
+        assertTrue(server.calls.none { it.startsWith("sync 100") || it.startsWith("patch 100") })
+        sync.saveLocal("b", 605_000, 1000.0)
+        sync.syncNow("b", 605_000, 1000.0)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("sync 605.0 listened 0.0"), server.calls)
+    }
+
+    @Test
+    fun aRestampedOldPositionWouldBeatTheOtherDevice() = scope.runTest {
+        // Why resuming must not re-save before checking the server: saving the
+        // old spot again (it drifted a second while paused) makes it the newest.
+        local.positions["b"] = LocalPosition(100.0, 1000.0, clock, unsynced = false)
+        server.progress = MediaProgress(libraryItemId = "b", currentTime = 600.0, lastUpdate = clock + 60_000)
+        clock += 120_000
+        sync.markSaved(100_000)
+        sync.saveLocal("b", 101_500, 1000.0)
+        assertNull(sync.reconcile("b", 1000.0))
+        assertEquals(listOf("patch 101.5"), server.calls)
     }
 
     @Test

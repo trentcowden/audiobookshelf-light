@@ -76,8 +76,6 @@ object Playback {
     /** Resuming after a pause this long first checks whether another device moved on. */
     private const val CHECK_SERVER_AFTER_PAUSE_MS = 60_000L
     private const val RESUME_CHECK_TIMEOUT_MS = 4_000L
-    /** A server position this far from ours is a real jump (another device), not drift. */
-    private const val SERVER_JUMP_MS = 3_000L
     private const val LOOP_INTERVAL_MS = 1_000L
 
     /**
@@ -246,6 +244,20 @@ object Playback {
     suspend fun refreshFromServer(itemId: String): Boolean {
         val b = Downloads.book(itemId) ?: return false
         return sync.tryReconcile(itemId, b.durationSec).isSuccess
+    }
+
+    /**
+     * The loaded book's player is showing: if it's paused, pick up progress
+     * another device made meanwhile, so the screen (and Play) are current.
+     */
+    fun refreshLoadedFromServer(itemId: String) {
+        scope.launch {
+            lock.withLock {
+                val b = book?.takeIf { it.itemId == itemId } ?: return@withLock
+                if (_state.value?.playing == true) return@withLock
+                adoptServerPositionLocked(b, RESUME_CHECK_TIMEOUT_MS)
+            }
+        }
     }
 
     fun togglePlay() {
@@ -435,16 +447,9 @@ object Playback {
         val pausedLong = pausedAt == 0L || System.currentTimeMillis() - pausedAt >= CHECK_SERVER_AFTER_PAUSE_MS
         if (sync.session == null || pausedLong) {
             // Another device may have moved this book on while it sat paused here.
-            saveLocal()
-            val result = sync.tryReconcile(b.itemId, b.durationSec, RESUME_CHECK_TIMEOUT_MS)
-            result.getOrNull()?.let { serverSec ->
-                val serverMs = (serverSec * 1000).toLong()
-                if (kotlin.math.abs(serverMs - (_state.value?.positionMs ?: 0)) > SERVER_JUMP_MS) {
-                    _state.update { it?.copy(positionMs = serverMs) }
-                    sync.markSaved(serverMs)
-                    pausedAt = 0 // jumping to someone else's spot: no rewind
-                }
-            }
+            // (No saveLocal() first: pausing already saved, and a fresh timestamp
+            // on the old spot would beat the other device's newer progress.)
+            val result = adoptServerPositionLocked(b, RESUME_CHECK_TIMEOUT_MS)
             // Offline: play straight away from the phone's position.
             if (sync.session == null && result.isSuccess) openSessionLocked(b)
         }
@@ -457,10 +462,32 @@ object Playback {
         )
         if (h.currentMediaItemIndex.value == NO_MEDIA_ITEM) {
             loadQueue(h, b, target) // the service lost its queue: re-queue where we were
-        } else if (target != now.positionMs) {
+        } else if (ProgressPolicy.needsSeek(target, handlePositionMs(h, b))) {
             seekHandle(h, b, target)
         }
         startAndVerify(h)
+    }
+
+    /**
+     * Newest wins for the loaded (paused) book: if another device moved it on,
+     * move there — on screen and on the player. Bounded by [timeoutMs];
+     * failure means the server couldn't be reached.
+     */
+    private suspend fun adoptServerPositionLocked(b: DownloadedBook, timeoutMs: Long): Result<Double?> {
+        val result = sync.tryReconcile(b.itemId, b.durationSec, timeoutMs)
+        if (book?.itemId != b.itemId) return result
+        val serverMs = ProgressPolicy.adoptedPositionMs(result.getOrNull(), _state.value?.positionMs ?: 0)
+        if (serverMs != null) {
+            log("adopting server position $serverMs (was ${_state.value?.positionMs})")
+            _state.update { it?.copy(positionMs = serverMs) }
+            sync.markSaved(serverMs)
+            pausedAt = 0 // jumping to someone else's spot: no rewind
+            retargetEndOfChapterTimer(serverMs)
+            slot.ready?.let { h ->
+                if (h.currentMediaItemIndex.value != NO_MEDIA_ITEM) seekHandle(h, b, serverMs)
+            }
+        }
+        return result
     }
 
     /**
@@ -609,6 +636,12 @@ object Playback {
         if (h.durationMs.value <= 0) return
         pendingSeekWithinTrackMs = null
         h.seekTo(pending)
+    }
+
+    /** Where the handle is (or is about to be, with a seek pending) on the book's timeline; null if unknown. */
+    private fun handlePositionMs(h: LightAudioPlayer, b: DownloadedBook): Long? {
+        val index = h.currentMediaItemIndex.value.takeIf { it in b.tracks.indices } ?: return null
+        return bookPositionMs(b.trackStarts, index, pendingSeekWithinTrackMs ?: h.positionMs.value.coerceAtLeast(0))
     }
 
     /** Maps the handle's (track, offset) onto the book's timeline. */

@@ -109,7 +109,12 @@ class PlayerViewModel(private val itemId: String) : LightViewModel<Unit>() {
 
     override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
         super.onScreenShow(screen)
-        if (Playback.state.value?.itemId == itemId || Downloads.book(itemId) == null) return
+        if (Playback.state.value?.itemId == itemId) {
+            // Loaded but maybe paused for a while: another device may have moved on.
+            Playback.refreshLoadedFromServer(itemId)
+            return
+        }
+        if (Downloads.book(itemId) == null) return
         viewModelScope.launch {
             Playback.refreshFromServer(itemId)
             if (!userMoved) previewPositionMs.value = (Playback.bestKnownPositionSec(itemId) * 1000).toLong()

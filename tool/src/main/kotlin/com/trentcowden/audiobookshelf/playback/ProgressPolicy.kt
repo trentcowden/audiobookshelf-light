@@ -19,6 +19,12 @@ object ProgressPolicy {
     /** Smaller moves than this aren't worth a new saved position. */
     const val MIN_SAVE_MOVEMENT_MS = 1_000L
 
+    /** A server position this far from ours is a real jump (another device), not drift. */
+    const val SERVER_JUMP_MS = 3_000L
+
+    /** On Play, a player this far from where it should start is moved there first. */
+    const val RESUME_SEEK_THRESHOLD_MS = 1_000L
+
     sealed interface Decision {
         /** The server is newer (another device listened since): take its position. */
         data class AdoptServer(val positionSec: Double, val updatedAt: Long) : Decision
@@ -42,6 +48,25 @@ object ProgressPolicy {
         cached != null && (local == null || cached.lastUpdate > local.updatedAt) -> cached.currentTime
         else -> local?.positionSec ?: 0.0
     }
+
+    /**
+     * The server's position to move to, or null to stay put: only when the
+     * server reported one ([serverSec] from a reconcile) and it's a real jump
+     * from [shownMs].
+     */
+    fun adoptedPositionMs(serverSec: Double?, shownMs: Long): Long? {
+        val serverMs = ((serverSec ?: return null) * 1000).toLong()
+        return serverMs.takeIf { kotlin.math.abs(it - shownMs) > SERVER_JUMP_MS }
+    }
+
+    /**
+     * Whether Play must seek first: the player (at [playerAtMs], null if unknown)
+     * isn't where playback should start. Compare with the player, never the
+     * screen — after adopting another device's position the screen already
+     * shows the target while the player is still at the old spot.
+     */
+    fun needsSeek(targetMs: Long, playerAtMs: Long?): Boolean =
+        playerAtMs == null || kotlin.math.abs(targetMs - playerAtMs) >= RESUME_SEEK_THRESHOLD_MS
 
     /** Back [REWIND_MS] if playback has been paused for [REWIND_AFTER_PAUSE_MS] or more. */
     fun rewindAfterPause(positionMs: Long, pausedAt: Long, now: Long): Long =
