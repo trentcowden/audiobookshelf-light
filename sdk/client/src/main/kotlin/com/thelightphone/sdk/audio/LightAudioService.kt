@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -116,6 +117,25 @@ internal class LightAudioService : MediaSessionService() {
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailablePlayerCommands(externalPlayerCommands(usage))
                 .build()
+        }
+
+        /**
+         * Headphone previous/next become ±15s for speech (see
+         * [mediaKeySeekCommand]); every other key keeps media3's handling.
+         */
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: Intent,
+        ): Boolean {
+            val key = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+                ?: return false
+            val command = usage.mediaKeySeekCommand(key.keyCode) ?: return false
+            // Consume the key's release too, so media3 never sees half of it.
+            if (key.action == KeyEvent.ACTION_DOWN && session.player.isCommandAvailable(command)) {
+                if (command == Player.COMMAND_SEEK_BACK) session.player.seekBack() else session.player.seekForward()
+            }
+            return true
         }
 
         // Connections are only a prompt to re-evaluate; the answer comes from

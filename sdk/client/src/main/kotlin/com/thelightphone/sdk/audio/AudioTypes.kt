@@ -2,6 +2,7 @@ package com.thelightphone.sdk.audio
 
 import android.media.AudioAttributes
 import android.media.MediaRecorder
+import android.view.KeyEvent
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -175,6 +176,21 @@ internal fun LightAudioUsage.hiddenExternalPlayerCommands(): IntArray = when (th
         Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
     )
     LightAudioUsage.Alarm, LightAudioUsage.VoiceCall -> intArrayOf()
+}
+
+/**
+ * The seek a media key stands for under this usage, or null to leave the key
+ * to media3. Headphones and car stereos send previous/next, never seek-back/
+ * seek-forward, so with previous/next hidden for speech their buttons would do
+ * nothing. Speech reads them as the ±15s steps it advertises instead.
+ */
+internal fun LightAudioUsage.mediaKeySeekCommand(keyCode: Int): Int? = when (this) {
+    LightAudioUsage.Speech -> when (keyCode) {
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Player.COMMAND_SEEK_BACK
+        KeyEvent.KEYCODE_MEDIA_NEXT -> Player.COMMAND_SEEK_FORWARD
+        else -> null
+    }
+    LightAudioUsage.Music, LightAudioUsage.Alarm, LightAudioUsage.VoiceCall -> null
 }
 
 /**
