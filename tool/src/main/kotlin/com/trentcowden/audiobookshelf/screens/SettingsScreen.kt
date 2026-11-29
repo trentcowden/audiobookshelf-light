@@ -54,6 +54,12 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                 if (auth != null) {
                     Info("Server", auth.serverUrl.removePrefix("https://"))
                     Info("Signed in as", auth.username + if (auth.usesApiKey) " (API key)" else "")
+                    val offline by LibraryStatus.offline.collectAsState()
+                    Info(
+                        "Connection",
+                        if (offline) "Offline — showing your library from last time. Progress syncs when you're back online."
+                        else "Online",
+                    )
                 }
                 val settings by SettingsStore.settings.collectAsState()
                 // Only worth a choice when the server has more than one book library.

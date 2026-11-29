@@ -60,6 +60,14 @@ data class LibraryUiState(
     val loadedOnce: Boolean = false,
 )
 
+/**
+ * Whether the last library refresh failed and the list is from last time.
+ * Shown quietly in Settings, not on the home screen.
+ */
+object LibraryStatus {
+    val offline = MutableStateFlow(false)
+}
+
 class LibraryViewModel : LightViewModel<Unit>() {
     /** The full catalog is reloaded at most this often; progress refreshes on every show. */
     private var lastFullLoadAt = 0L
@@ -90,6 +98,7 @@ class LibraryViewModel : LightViewModel<Unit>() {
         if (!signedIn) {
             // Signed out: forget the previous account's books.
             library = CachedLibrary()
+            LibraryStatus.offline.value = false
             lastFullLoadAt = 0
             _ui.value = LibraryUiState(signedIn = false)
             return
@@ -108,19 +117,19 @@ class LibraryViewModel : LightViewModel<Unit>() {
                     withContext(Dispatchers.IO) { LibraryCache.save(fetched) }
                     // Online again: send positions from offline listening.
                     Playback.flushOfflineProgress()
+                    LibraryStatus.offline.value = false
                     _ui.update { it.copy(loading = false, error = null) }
                     publishRows(loadedOnce = true)
                 },
                 onFailure = { e ->
+                    // With a listing to show, failing quietly is enough (Settings says so).
+                    LibraryStatus.offline.value = _ui.value.loadedOnce && e !is SignedOutException
                     _ui.update {
                         it.copy(
                             loading = false,
                             signedIn = e !is SignedOutException,
-                            error = if (it.loadedOnce) {
-                                "Offline — showing your library from last time."
-                            } else {
-                                (e as? AbsException)?.message ?: "Couldn't load your library."
-                            },
+                            error = if (it.loadedOnce) null else
+                                (e as? AbsException)?.message ?: "Couldn't load your library.",
                         )
                     }
                 },
@@ -216,15 +225,6 @@ class LibraryScreen(sealedActivity: SealedLightActivity) :
                 ui.allBooks.isEmpty() && !ui.loadedOnce -> CenteredMessage("Loading your library…")
                 ui.allBooks.isEmpty() -> CenteredMessage("No audiobooks in this library yet.")
                 else -> BookList(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    ui.error?.let { error ->
-                        item(key = "error") {
-                            LightText(
-                                text = error,
-                                variant = LightTextVariant.Detail,
-                                modifier = Modifier.padding(start = LIST_GUTTER.gridUnitsAsDp(), bottom = 1f.gridUnitsAsDp()),
-                            )
-                        }
-                    }
                     if (ui.continueListening.isNotEmpty()) {
                         item(key = "continue") { SectionLabel("Continue") }
                         items(ui.continueListening, key = { "c-${it.id}" }) { Book(it, downloads[it.id]) }
