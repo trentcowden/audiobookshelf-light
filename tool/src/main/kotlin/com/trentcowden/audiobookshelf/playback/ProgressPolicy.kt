@@ -99,3 +99,40 @@ fun trackPositionAt(startOffsetsSec: List<Double>, positionMs: Long): TrackPosit
 /** The inverse of [trackPositionAt]. */
 fun bookPositionMs(startOffsetsSec: List<Double>, index: Int, withinMs: Long): Long =
     ((startOffsetsSec.getOrNull(index) ?: 0.0) * 1000).toLong() + withinMs.coerceAtLeast(0)
+
+/**
+ * Reads the player's position within its current file, guarding against a
+ * stale position after the player moved on to the next file by itself.
+ *
+ * The SDK updates the file index the moment the player reaches the end of a
+ * file, but the position only on its next poll, and it doesn't poll while
+ * paused. So pausing right at the end of a file (an end-of-chapter sleep timer
+ * in a book with a file per chapter) left the new index paired with the old
+ * file's end position: "file 2, 4:04:07 in" put a 4-hour file 2 at 8:08:15.
+ * When the index changes and the position hasn't moved since, the position is
+ * the old file's: a file the player moved to by itself starts at 0.
+ */
+class FilePositionReader {
+    private var lastIndex = -1
+    private var lastRawMs = -1L
+    private var stale = false
+
+    /** Position within file [index], given the player's reported [rawMs]. */
+    fun withinMs(index: Int, rawMs: Long): Long {
+        if (index != lastIndex) {
+            stale = lastIndex >= 0 && rawMs == lastRawMs
+        } else if (rawMs != lastRawMs) {
+            stale = false
+        }
+        lastIndex = index
+        lastRawMs = rawMs
+        return if (stale) 0 else rawMs.coerceAtLeast(0)
+    }
+
+    /** A new player (or queue): its index and position are fresh. */
+    fun reset() {
+        lastIndex = -1
+        lastRawMs = -1L
+        stale = false
+    }
+}

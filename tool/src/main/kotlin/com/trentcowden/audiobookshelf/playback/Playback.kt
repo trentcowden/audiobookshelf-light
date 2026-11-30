@@ -200,6 +200,7 @@ object Playback {
         }
 
         override fun onConnected(handle: LightAudioPlayer) {
+            filePosition.reset() // a (re)connected handle reports index and position together
             if (book != null && handle.currentMediaItemIndex.value == NO_MEDIA_ITEM) {
                 // The playback service stopped since we last looked (idle timeout
                 // or a crash), taking its queue with it. Keep the book and position
@@ -613,6 +614,7 @@ object Playback {
         val at = trackPositionAt(b.trackStarts, positionMs)
         pendingSeekWithinTrackMs = at.withinMs
         expectPosition(positionMs, SEEK_SETTLE_MS)
+        filePosition.reset()
         h.setMediaQueue(items, at.index)
         h.speed = _speed.value
         _state.update { it?.copy(positionMs = positionMs) }
@@ -642,7 +644,7 @@ object Playback {
     /** Where the handle is (or is about to be, with a seek pending) on the book's timeline; null if unknown. */
     private fun handlePositionMs(h: LightAudioPlayer, b: DownloadedBook): Long? {
         val index = h.currentMediaItemIndex.value.takeIf { it in b.tracks.indices } ?: return null
-        return bookPositionMs(b.trackStarts, index, pendingSeekWithinTrackMs ?: h.positionMs.value.coerceAtLeast(0))
+        return bookPositionMs(b.trackStarts, index, pendingSeekWithinTrackMs ?: filePosition.withinMs(index, h.positionMs.value))
     }
 
     /** Maps the handle's (track, offset) onto the book's timeline. */
@@ -651,7 +653,9 @@ object Playback {
         val index = h.currentMediaItemIndex.value
         if (index == NO_MEDIA_ITEM || index !in b.tracks.indices) return
         // While a seek is pending the handle still reports the old offset.
-        val within = pendingSeekWithinTrackMs ?: h.positionMs.value.coerceAtLeast(0)
+        // Read the handle every time so the reader sees each file change.
+        val reported = filePosition.withinMs(index, h.positionMs.value)
+        val within = pendingSeekWithinTrackMs ?: reported
         var position = bookPositionMs(b.trackStarts, index, within)
         expectedPositionMs?.let { expected ->
             when {
@@ -664,6 +668,9 @@ object Playback {
         }
         _state.update { it?.copy(positionMs = position) }
     }
+
+    /** The handle's position in its current file, minus a stale one after it moved on by itself. */
+    private val filePosition = FilePositionReader()
 
     /** Position the player should report soon (a seek in flight), until [settleMs] from now. */
     private var expectedPositionMs: Long? = null

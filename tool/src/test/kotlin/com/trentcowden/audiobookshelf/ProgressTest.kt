@@ -10,6 +10,7 @@ import com.trentcowden.audiobookshelf.playback.ProgressPolicy
 import com.trentcowden.audiobookshelf.playback.ProgressPolicy.Decision
 import com.trentcowden.audiobookshelf.playback.ProgressSync
 import com.trentcowden.audiobookshelf.playback.TrackPosition
+import com.trentcowden.audiobookshelf.playback.FilePositionReader
 import com.trentcowden.audiobookshelf.playback.bookPositionMs
 import com.trentcowden.audiobookshelf.playback.chapterEndAfter
 import com.trentcowden.audiobookshelf.playback.trackPositionAt
@@ -97,6 +98,40 @@ class ProgressPolicyTest {
         assertFalse(ProgressPolicy.needsSeek(targetMs = 100_000, playerAtMs = 100_400))
         assertTrue(ProgressPolicy.needsSeek(targetMs = 85_000, playerAtMs = 100_000)) // rewind after a pause
         assertTrue(ProgressPolicy.needsSeek(targetMs = 0, playerAtMs = null)) // unknown: seek to be sure
+    }
+
+    @Test
+    fun aFileChangeWithoutANewPositionStartsTheNewFileAtZero() {
+        // Found on the phone (2026-11-30): an end-of-chapter timer paused right at
+        // the end of Genesis (file 1 of the split Bible); the player then moved to
+        // file 2 while paused, and the screen showed 8:08:15 (file 2's start +
+        // file 1's end position).
+        val starts = listOf(0.0, 14_647.503)
+        val reader = FilePositionReader()
+        assertEquals(14_640_000, reader.withinMs(0, 14_640_000))
+        assertEquals(14_647_504, reader.withinMs(0, 14_647_504)) // paused at the end
+        // Index moves on, position not updated (no polling while paused).
+        assertEquals(0, reader.withinMs(1, 14_647_504))
+        assertEquals(14_647_503, bookPositionMs(starts, 1, reader.withinMs(1, 14_647_504)))
+        // Still nothing new: still the start of file 2.
+        assertEquals(0, reader.withinMs(1, 14_647_504))
+        // Playing again: real positions in file 2 come through.
+        assertEquals(250, reader.withinMs(1, 250))
+        assertEquals(500, reader.withinMs(1, 500))
+    }
+
+    @Test
+    fun aFileChangeWithANewPositionIsTrusted() {
+        val reader = FilePositionReader()
+        reader.withinMs(0, 10_000)
+        // Index and position both changed (a seek into file 3, or a reconnect).
+        assertEquals(42_000, reader.withinMs(2, 42_000))
+        // A fresh reader (new player) trusts whatever it's first told.
+        val fresh = FilePositionReader()
+        assertEquals(10_000, fresh.withinMs(1, 10_000))
+        // reset() forgets the last file, so a same-looking position isn't stale.
+        reader.reset()
+        assertEquals(42_000, reader.withinMs(3, 42_000))
     }
 
     @Test
