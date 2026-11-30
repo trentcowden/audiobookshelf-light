@@ -192,10 +192,11 @@ object Playback {
         override fun onDurationKnown(handle: LightAudioPlayer) = applyPendingSeek(handle)
 
         override fun onPlaybackError(diagnostic: String) {
-            if (book == null) return
+            val b = book ?: return
             _state.update { it?.copy(loading = false, playing = false) }
-            _error.value = "Couldn't play the downloaded file ($diagnostic). " +
-                "Try removing the download and downloading it again."
+            // Older manifests may lack track durations; a single file is the whole book.
+            val files = b.tracks.map { LongFiles.from(it, fallbackDurationSec = b.durationSec / b.tracks.size) }
+            _error.value = LongFiles.playbackFailure(diagnostic, files)
         }
 
         override fun onConnected(handle: LightAudioPlayer) {

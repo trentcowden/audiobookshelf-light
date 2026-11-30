@@ -22,7 +22,9 @@ import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SimpleLightScreen
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
@@ -43,9 +45,11 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.trentcowden.audiobookshelf.AppInit
 import com.trentcowden.audiobookshelf.R
+import com.trentcowden.audiobookshelf.api.AbsApi
 import com.trentcowden.audiobookshelf.api.Chapter
 import com.trentcowden.audiobookshelf.downloads.DownloadState
 import com.trentcowden.audiobookshelf.downloads.Downloads
+import com.trentcowden.audiobookshelf.playback.LongFiles
 import com.trentcowden.audiobookshelf.playback.NowPlaying
 import com.trentcowden.audiobookshelf.playback.Playback
 import com.trentcowden.audiobookshelf.playback.SleepTimer
@@ -66,6 +70,9 @@ class PlayerViewModel(private val itemId: String) : LightViewModel<Unit>() {
     /** Result of the last menu action ("Marked as finished.", or what went wrong). */
     val notice = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
+
+    /** Set when the book isn't downloaded and has a file too long for the player ([LongFiles]). */
+    val longFileWarning = MutableStateFlow<String?>(null)
 
     /** Where Play starts for a book that isn't loaded (ms on the book timeline). */
     val previewPositionMs = MutableStateFlow((Playback.bestKnownPositionSec(itemId) * 1000).toLong())
@@ -114,12 +121,25 @@ class PlayerViewModel(private val itemId: String) : LightViewModel<Unit>() {
             Playback.refreshLoadedFromServer(itemId)
             return
         }
-        if (Downloads.book(itemId) == null) return
+        if (Downloads.book(itemId) == null) {
+            checkFileLengths()
+            return
+        }
         viewModelScope.launch {
             Playback.refreshFromServer(itemId)
             if (!userMoved) previewPositionMs.value = (Playback.bestKnownPositionSec(itemId) * 1000).toLong()
             // Offline counts as settled too: the phone's copy is the best there is.
             previewSettled = true
+        }
+    }
+
+    /** Before a download: warn if a file is too long to play. Offline: no warning (no download either). */
+    private fun checkFileLengths() {
+        if (longFileWarning.value != null) return
+        viewModelScope.launch {
+            val details = runCatching { withContext(Dispatchers.IO) { AbsApi.itemDetails(itemId) } }.getOrNull()
+                ?: return@launch
+            longFileWarning.value = LongFiles.downloadWarning(details.media.tracks.map(LongFiles::from))
         }
     }
 
@@ -251,6 +271,17 @@ class PlayerScreen(
                             BigButton(LightIcons.DOWNLOAD_ARROW, "Download") {
                                 Downloads.download(itemId, title, author)
                             }
+                        }
+                    }
+                    val longFileWarning by viewModel.longFileWarning.collectAsState()
+                    if (download !is DownloadState.Done) {
+                        longFileWarning?.let {
+                            LightText(
+                                text = it,
+                                variant = LightTextVariant.Detail,
+                                align = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                     val notice by viewModel.notice.collectAsState()

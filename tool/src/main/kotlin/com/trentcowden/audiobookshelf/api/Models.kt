@@ -128,6 +128,8 @@ data class ItemTrack(
     val startOffset: Double = 0.0,
     val duration: Double = 0.0,
     val mimeType: String? = null,
+    /** "1/22050": for MP4 audio, the sample rate. */
+    val timeBase: String? = null,
     val metadata: TrackFileMetadata = TrackFileMetadata(),
 )
 

@@ -8,6 +8,9 @@ permissions = ["android.permission.INTERNET"]
 # cleartext-http: lets you point the tool at a plain-http server on your home network.
 capabilities = ["detached-audio", "cleartext-http"]
 orientation = "portrait"
+# largeHeap: the player parses an m4b's whole index into this process's heap (~36 bytes per
+# AAC frame). The default 128 MB limit fails at ~3M frames (a ~20 h, 44.1 kHz file); 256 MB doubles that.
+largeHeap = true
 # for the LightOS emulator, use the line below and build with -DlightSdk.allowAltServerPackage=true
 # serverPackage = "com.thelightphone.sdk.emulator"
 serverPackage = "com.lightos"
