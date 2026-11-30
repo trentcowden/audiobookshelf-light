@@ -13,6 +13,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.text.style.TextAlign
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.rememberKeyboardOptions
@@ -27,15 +28,22 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
+import com.trentcowden.audiobookshelf.downloads.Downloads
 
-/** Theme + background every screen shares (LightActivity doesn't theme screens itself). */
+/**
+ * Theme + background every screen shares (LightActivity doesn't theme screens
+ * itself). Also keeps the screen on while a download is going: the SDK can't
+ * download in the background (light-sdk #187), so a sleeping phone stalls it.
+ */
 @Composable
 fun AbsScreenScaffold(content: @Composable ColumnScope.() -> Unit) {
     val themeColors by LightThemeController.colors.collectAsState()
+    val downloading by Downloads.active.collectAsState()
     LightTheme(colors = themeColors) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (downloading) Modifier.keepScreenOn() else Modifier)
                 .background(LightThemeTokens.colors.background),
             content = content,
         )

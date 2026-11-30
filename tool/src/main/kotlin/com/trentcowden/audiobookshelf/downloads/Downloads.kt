@@ -104,8 +104,19 @@ object Downloads {
     private val _states = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     val states: StateFlow<Map<String, DownloadState>> = _states.asStateFlow()
 
+    private val _active = MutableStateFlow(false)
+    /**
+     * True while the queue is working: downloading, or waiting to retry after a
+     * dropped connection. False once everything is done or has given up.
+     */
+    val active: StateFlow<Boolean> = _active.asStateFlow()
+
     private val queue = ArrayDeque<String>()
     private var worker: Job? = null
+        set(value) {
+            field = value
+            _active.value = value != null
+        }
     private var currentId: String? = null
 
     fun init(filesDir: File) = synchronized(this) {

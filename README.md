@@ -7,7 +7,7 @@ A dead-simple [Audiobookshelf](https://www.audiobookshelf.org) client for the Li
 - Log in with a username and password, or with an **API key** (for servers that use single sign-on)
 - Library: **Continue** (books in progress) and **All Books**, with your progress, series and download status; works offline. Large libraries scroll smoothly
 - Search by title, author, series or narrator
-- Books are **downloaded, then played from the phone**, so bad signal never interrupts listening. Downloads resume if interrupted
+- Books are **downloaded, then played from the phone**, so bad signal never interrupts listening. Downloads resume if interrupted; the screen stays on while a download is running
 - Player: play/pause, back/forward 15 seconds, a seek bar for the whole book (tap the times to switch it to the current chapter), chapter list, speed (0.75x–2x), **sleep timer** (minutes or end of chapter)
 - Menu on the player: remove the download, **mark as finished**, **mark as not started**
 - Keeps playing in the background
@@ -18,7 +18,7 @@ A dead-simple [Audiobookshelf](https://www.audiobookshelf.org) client for the Li
 ## Using it
 
 1. Open the tool and enter your server address (e.g. `audiobooks.example.com`, or with a path such as `example.com/audiobookshelf`; `https://` is added for you, and plain `http://` is tried if that fails), then your username and password. If your server only allows single sign-on, tap **Use an API key instead** and enter a key from Audiobookshelf → Settings → API Keys.
-2. Tap a book, download it (keep the tool open while it downloads; the Light SDK can't download in the background yet), then play.
+2. Tap a book, download it, then play. Keep the tool open while it downloads (the Light SDK can't download in the background yet); the screen stays on until the download finishes, so you can leave the phone on the table.
 3. Remove a download from the menu (☰) on the player. Your progress is kept.
 
 Works with Audiobookshelf 2.0 or newer (API keys need 2.26 or newer), audiobook libraries only (no podcasts). Your account needs download permission. Self-signed HTTPS certificates aren't accepted by the phone; use a certificate from a public authority (such as Let's Encrypt), or `http://` on your home network.
