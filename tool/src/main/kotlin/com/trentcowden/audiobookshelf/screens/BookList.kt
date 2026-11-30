@@ -33,6 +33,7 @@ import com.trentcowden.audiobookshelf.downloads.DownloadState
 import com.trentcowden.audiobookshelf.library.BookRow
 import com.trentcowden.audiobookshelf.library.primarySeries
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -43,14 +44,17 @@ import androidx.compose.ui.platform.LocalDensity
 import com.thelightphone.sdk.ui.LightLazyScrollView
 
 /**
- * A lazily composed list of books, so a library of thousands scrolls as
- * smoothly as one of ten. The SDK's lazy list sizes its scroll bar from one
- * item height; rows here vary (wrapped titles, series), so it gets the
- * average height of the rows seen so far.
+ * A lazily composed list (books, chapters), so thousands of rows scroll as
+ * smoothly as ten. The SDK's lazy list sizes its scroll bar from one item
+ * height; rows here vary (wrapped titles, series), so it gets the average
+ * height of the rows seen so far.
  */
 @Composable
-fun BookList(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
-    val listState = rememberLazyListState()
+fun BookList(
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    content: LazyListScope.() -> Unit,
+) {
     val unitPx = with(LocalDensity.current) { 1f.gridUnitsAsDp().toPx() }
     var averageHeight by remember { mutableFloatStateOf(INITIAL_ROW_HEIGHT) }
     LaunchedEffect(listState, unitPx) {

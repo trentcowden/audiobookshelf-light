@@ -4,17 +4,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightScrollView
@@ -23,9 +17,6 @@ import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.trentcowden.audiobookshelf.api.Chapter
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlin.math.roundToInt
 
 class PickerViewModel<T> : LightViewModel<T>()
 
@@ -45,25 +36,19 @@ class ChaptersScreen(
 
     @Composable
     override fun ScreenContent() {
-        val scrollState = rememberScrollState()
-        val rowTops = remember { mutableStateMapOf<Int, Int>() }
-        // Open scrolled to the current chapter.
-        LaunchedEffect(currentIndex) {
-            val y = snapshotFlow { rowTops[currentIndex] }.filterNotNull().first()
-            withFrameNanos { }
-            scrollState.scrollTo(y.coerceAtMost(scrollState.maxValue))
-        }
+        // Lazy: a book can have over a thousand chapters (a Bible has 1,189).
+        // Opens with the current chapter at the top.
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceIn(0, chapters.lastIndex.coerceAtLeast(0)))
         AbsScreenScaffold {
             BackTopBar(title = "Chapters", onBack = { goBack() })
-            LightScrollView(
+            BookList(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(start = 1f.gridUnitsAsDp()),
-                scrollState = scrollState,
+                listState = listState,
             ) {
-                chapters.forEachIndexed { index, chapter ->
+                itemsIndexed(chapters, key = { index, _ -> index }) { index, chapter ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onGloballyPositioned { rowTops[index] = it.positionInParent().y.roundToInt() }
                             .lightClickable { goBack(index) }
                             .padding(vertical = 0.75f.gridUnitsAsDp()),
                         verticalAlignment = Alignment.CenterVertically,
