@@ -1,12 +1,6 @@
 # Audiobookshelf for Light Phone
 
-An [Audiobookshelf](https://www.audiobookshelf.org) client for the Light Phone III, built with the [light-sdk](https://github.com/lightphone/light-sdk). Download books from your server, listen offline, and keep your place in sync.
-
-<p>
-  <img src="docs/screenshots/library.png" alt="Library" width="260">
-  <img src="docs/screenshots/player.png" alt="Player" width="260">
-  <img src="docs/screenshots/chapters.png" alt="Chapters" width="260">
-</p>
+An [Audiobookshelf](https://www.audiobookshelf.org) client for the Light Phone III. Download books from your own server, listen offline, and keep your place in sync. Built with the [Light SDK](https://github.com/lightphone/light-sdk).
 
 ## Features
 
@@ -19,7 +13,23 @@ An [Audiobookshelf](https://www.audiobookshelf.org) client for the Light Phone I
 - Progress syncs with the server, including listening done offline and progress from your other devices
 - After a pause of more than 5 minutes, resumes 15 seconds back
 
-## Setup
+## Screenshots
+
+<img src="screenshots/1-library.png" width="240" alt="Library with books in progress" /> <img src="screenshots/2-search.png" width="240" alt="Search results for dungeon" /> <img src="screenshots/3-player.png" width="240" alt="Player" /> <img src="screenshots/4-chapters.png" width="240" alt="Chapter list" />
+
+## Installing
+
+Side-load only for now. Audiobookshelf isn't in Light's Tool Library yet.
+
+Turn on USB debugging in Android's own settings (**Developer options → USB debugging**), not LightOS's. Then download the APK from [Releases](../../releases) and either drop it on [Light Phone Manager](https://github.com/greghare/light-phone-manager), or run:
+
+```sh
+adb install -r audiobookshelf-*.apk
+```
+
+To update, install the new APK the same way. No need to uninstall first. Uninstalling deletes your sign-in and downloaded books; your progress is safe on the server once it has synced.
+
+## Using it
 
 1. Enter your server address (e.g. `audiobooks.example.com` or `example.com/audiobookshelf`), then your username and password. For single sign-on, tap **Use an API key instead** and paste a key from Audiobookshelf → Settings → API Keys.
 2. Tap a book, download it, and play. Keep the tool open while it downloads; the screen stays on until it's done.
@@ -45,11 +55,11 @@ Settings → **Reset Player** rebuilds the player. If that fails, the tool close
 
 This works around a Light SDK limit: a tool gets one audio player, and if it isn't released properly every later tap does nothing until the phone restarts. This tool manages that player carefully and shows an error rather than failing silently.
 
-## Building
+## Development
 
-Needs JDK 17 and 21 and the Android SDK (API 36). This repo is a fork of light-sdk; the tool is in `tool/`.
+The tool lives in [`tool/`](tool). Everything else is the upstream Light SDK; the few changes to it are in commits prefixed `SDK:`. Needs JDK 17 and 21 and the Android SDK (API 36).
 
-```bash
+```sh
 ./gradlew :tool:assembleDebug -DlightSdk.toolOnly=true      # build
 ./gradlew :tool:testDebugUnitTest -DlightSdk.toolOnly=true  # tests
 adb install -r tool/build/outputs/apk/debug/tool-debug.apk   # install
