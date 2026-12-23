@@ -43,7 +43,6 @@ The tool only talks to your Audiobookshelf server. No analytics or ads. Your pas
 
 ## Known issues
 
-- Volume buttons change the ringer volume, not media volume ([light-sdk #189](https://github.com/lightphone/light-sdk/issues/189)).
 - No in-tool Bluetooth settings: LightOS doesn't support it yet ([#191](https://github.com/lightphone/light-sdk/issues/191)). Pair headphones in LightOS settings.
 - Offline listening doesn't count toward Audiobookshelf's listening stats.
 - **Very long single m4b/m4a files may not play.** The phone's player runs out of memory past about 44 hours at 44.1 kHz (88 hours at 22 kHz). The tool warns you before downloading one. MP3s and multi-file books are fine at any length. To fix a long file, split it into parts in one folder on your server and rescan; Audiobookshelf treats the folder as one book. With ffmpeg: `ffmpeg -ss <start> -to <end> -i book.m4b -map 0:a -c copy "01 Part One.m4b"` (`ffprobe -show_chapters book.m4b` lists chapter times). Then remove and re-download the book on the phone.
