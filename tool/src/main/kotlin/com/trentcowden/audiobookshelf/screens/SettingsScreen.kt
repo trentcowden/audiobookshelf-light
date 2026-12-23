@@ -7,11 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.viewModelScope
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
-import com.thelightphone.sdk.openBluetoothSettings
-import com.thelightphone.sdk.shared.LightResult
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightScrollView
@@ -27,21 +24,12 @@ import com.trentcowden.audiobookshelf.storage.AuthStore
 import com.trentcowden.audiobookshelf.storage.LibraryCache
 import com.trentcowden.audiobookshelf.storage.LibrarySort
 import com.trentcowden.audiobookshelf.storage.SettingsStore
-import kotlinx.coroutines.launch
 
 /** ChoiceScreen value for "every library" (results can't be null). */
 private const val ALL_LIBRARIES = ""
 
 class SettingsViewModel : LightViewModel<Unit>() {
     val signingOut = kotlinx.coroutines.flow.MutableStateFlow(false)
-    val bluetoothFailed = kotlinx.coroutines.flow.MutableStateFlow(false)
-
-    /** Opens LightOS's own Bluetooth screen, where headphones are paired. */
-    fun openBluetooth() {
-        viewModelScope.launch {
-            bluetoothFailed.value = openBluetoothSettings() is LightResult.Error
-        }
-    }
 }
 
 class SettingsScreen(sealedActivity: SealedLightActivity) :
@@ -100,12 +88,6 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                     if (downloaded == 0) "None yet" else
                         "$downloaded book${if (downloaded == 1) "" else "s"} · ${formatMegabytes(Downloads.usedBytes())}",
                 )
-                val bluetoothFailed by viewModel.bluetoothFailed.collectAsState()
-                Action(
-                    "Bluetooth",
-                    if (bluetoothFailed) "Couldn't open Bluetooth settings. Open them from LightOS settings instead."
-                    else "Pair or connect headphones.",
-                ) { viewModel.openBluetooth() }
                 Action("Reset Player", "If playback gets stuck, this stops it and starts the player fresh.") {
                     Playback.reset()
                     goBack()
