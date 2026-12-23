@@ -83,6 +83,8 @@ data class EditorRequest(
     val initialValue: String,
     val autoCapitalize: Boolean = false,
     val submitLabel: String = "DONE",
+    /** Shown as dots, and the keyboard app is told not to treat it as ordinary text. */
+    val secret: Boolean = false,
 )
 
 /** Full-screen Light keyboard editor; returns the entered text (or nothing on back). */
@@ -106,6 +108,7 @@ class TextEditorScreen(
                 submitLabel = request.submitLabel,
                 singleLine = true,
                 autoCapitalize = request.autoCapitalize,
+                password = request.secret,
             )
         }
     }

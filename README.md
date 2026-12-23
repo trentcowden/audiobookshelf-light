@@ -9,6 +9,7 @@ An [Audiobookshelf](https://www.audiobookshelf.org) client for the Light Phone I
 - Books download to the phone and play from there. Interrupted downloads resume
 - Player: play/pause, skip 15 seconds, a seek bar (tap the times to switch between book and chapter), chapter list, speed (0.75x–2x), sleep timer (minutes or end of chapter), mark finished or not started
 - Headphone skip buttons jump 15 seconds back or forward
+- Open Bluetooth settings from the tool's Settings (needs a LightOS version that supports it)
 - Plays in the background
 - Progress syncs with the server, including listening done offline and progress from your other devices
 - After a pause of more than 5 minutes, resumes 15 seconds back
@@ -39,12 +40,11 @@ Requires Audiobookshelf 2.0+ (2.26+ for API keys), an audiobook library (no podc
 
 ## Privacy
 
-The tool only talks to your Audiobookshelf server. No analytics or ads. Your password is used to sign in and never stored; the server's tokens are encrypted with the Android Keystore. The Light keyboard can't hide input, so your password is visible as you type it.
+The tool only talks to your Audiobookshelf server. No analytics or ads. Your password is used to sign in and never stored; the server's tokens are encrypted with the Android Keystore.
 
 ## Known issues
 
 - Volume buttons change the ringer volume, not media volume ([light-sdk #189](https://github.com/lightphone/light-sdk/issues/189)).
-- No in-tool Bluetooth settings ([#191](https://github.com/lightphone/light-sdk/issues/191)). Pair headphones in LightOS settings.
 - Offline listening doesn't count toward Audiobookshelf's listening stats.
 - **Very long single m4b/m4a files may not play.** The phone's player runs out of memory past about 44 hours at 44.1 kHz (88 hours at 22 kHz). The tool warns you before downloading one. MP3s and multi-file books are fine at any length. To fix a long file, split it into parts in one folder on your server and rescan; Audiobookshelf treats the folder as one book. With ffmpeg: `ffmpeg -ss <start> -to <end> -i book.m4b -map 0:a -c copy "01 Part One.m4b"` (`ffprobe -show_chapters book.m4b` lists chapter times). Then remove and re-download the book on the phone.
 

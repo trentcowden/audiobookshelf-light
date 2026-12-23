@@ -130,17 +130,16 @@ class LoginScreen(sealedActivity: SealedLightActivity) :
                 }
                 if (ui.useApiKey) {
                     Field("API key:", maskKey(ui.apiKey), "from Settings → API Keys") {
-                        // Keys are long: keep what was typed so a typo can be fixed.
-                        if (!ui.busy) edit("API key", ui.apiKey, viewModel::setApiKey)
+                        // Keys are long: keep what was typed so it can be continued.
+                        if (!ui.busy) edit("API key", ui.apiKey, viewModel::setApiKey, secret = true)
                     }
                 } else {
                     Field("Username:", ui.username, "username") {
                         if (!ui.busy) edit("Username", ui.username, viewModel::setUsername)
                     }
                     Field("Password:", "•".repeat(ui.password.length), "password") {
-                        // The Light keyboard editor can't mask input, so start empty
-                        // rather than reveal a previously typed password.
-                        if (!ui.busy) edit("Password", "", viewModel::setPassword)
+                        // Dots don't show where a typo is, so start over instead.
+                        if (!ui.busy) edit("Password", "", viewModel::setPassword, secret = true)
                     }
                 }
                 LightText(
@@ -205,9 +204,9 @@ class LoginScreen(sealedActivity: SealedLightActivity) :
         }
     }
 
-    private fun edit(title: String, initial: String, onResult: (String) -> Unit) {
+    private fun edit(title: String, initial: String, onResult: (String) -> Unit, secret: Boolean = false) {
         navigateTo(
-            screenFactory = { TextEditorScreen(it, EditorRequest(title = title, initialValue = initial)) },
+            screenFactory = { TextEditorScreen(it, EditorRequest(title = title, initialValue = initial, secret = secret)) },
             resultCallback = onResult,
         )
     }
