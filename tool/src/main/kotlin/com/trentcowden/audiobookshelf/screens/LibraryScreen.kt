@@ -191,6 +191,9 @@ class LibraryViewModel : LightViewModel<Unit>() {
     }
 }
 
+/** Space above the first row (grid units). */
+private const val TOP_MARGIN = 1f
+
 @InitialScreen
 class LibraryScreen(sealedActivity: SealedLightActivity) :
     AbsScreen<Unit, LibraryViewModel>(sealedActivity) {
@@ -217,7 +220,6 @@ class LibraryScreen(sealedActivity: SealedLightActivity) :
         val downloads by Downloads.states.collectAsState()
 
         AbsScreenScaffold {
-            Spacer(Modifier.height(2f.gridUnitsAsDp()))
             when {
                 !ui.signedIn -> CenteredMessage("Sign in to your Audiobookshelf server to see your books.")
                 !ui.loadedOnce && ui.loading -> CenteredMessage("Loading your library…")
@@ -225,8 +227,12 @@ class LibraryScreen(sealedActivity: SealedLightActivity) :
                 ui.allBooks.isEmpty() && !ui.loadedOnce -> CenteredMessage("Loading your library…")
                 ui.allBooks.isEmpty() -> CenteredMessage("No audiobooks in this library yet.")
                 else -> BookList(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    if (ui.continueListening.isNotEmpty()) {
-                        item(key = "continue") { SectionLabel("Continue") }
+                    // The top margin scrolls with the list, so rows reach the
+                    // screen's edge instead of being cut off below it.
+                    if (ui.continueListening.isEmpty()) {
+                        item(key = "top") { Spacer(Modifier.height(TOP_MARGIN.gridUnitsAsDp())) }
+                    } else {
+                        item(key = "continue") { SectionLabel("Continue", top = TOP_MARGIN) }
                         items(ui.continueListening, key = { "c-${it.id}" }) { Book(it, downloads[it.id]) }
                         item(key = "all") { SectionLabel(ui.allBooksLabel, top = 1f) }
                     }
