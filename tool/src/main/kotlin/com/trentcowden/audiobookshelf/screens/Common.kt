@@ -81,7 +81,7 @@ fun ColumnScope.CenteredMessage(text: String) {
 data class EditorRequest(
     val title: String,
     val initialValue: String,
-    val initialCaps: Boolean = false,
+    val autoCapitalize: Boolean = false,
     val submitLabel: String = "DONE",
 )
 
@@ -105,7 +105,7 @@ class TextEditorScreen(
                 modifier = Modifier.background(LightThemeTokens.colors.background),
                 submitLabel = request.submitLabel,
                 singleLine = true,
-                initialCaps = request.initialCaps,
+                autoCapitalize = request.autoCapitalize,
             )
         }
     }

@@ -89,6 +89,14 @@ class AudioTypesTest {
     }
 
     @Test
+    fun onlyMusicAndSpeechPauseWhenHeadphonesDisconnect() {
+        assertEquals(
+            listOf(LightAudioUsage.Music, LightAudioUsage.Speech),
+            LightAudioUsage.entries.filter { it.pausesWhenHeadphonesDisconnect() },
+        )
+    }
+
+    @Test
     fun anItemsOwnUsageWinsOverThePlayers() {
         assertEquals(LightAudioUsage.Speech, effectiveUsage(LightAudioUsage.Speech, LightAudioUsage.Music))
         assertEquals(LightAudioUsage.Music, effectiveUsage(null, LightAudioUsage.Music))
@@ -130,5 +138,25 @@ class AudioTypesTest {
         // Music keeps previous/next as track skips.
         assertNull(LightAudioUsage.Music.mediaKeySeekCommand(KeyEvent.KEYCODE_MEDIA_NEXT))
         assertNull(LightAudioUsage.Music.mediaKeySeekCommand(KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+    }
+
+    @Test
+    fun playerStatesMapToPlaybackStates() {
+        assertEquals(LightPlaybackState.Idle, playbackStateFor(Player.STATE_IDLE))
+        assertEquals(LightPlaybackState.Buffering, playbackStateFor(Player.STATE_BUFFERING))
+        assertEquals(LightPlaybackState.Ready, playbackStateFor(Player.STATE_READY))
+        assertEquals(LightPlaybackState.Ended, playbackStateFor(Player.STATE_ENDED))
+    }
+
+    @Test
+    fun repeatModesSurviveTheRoundTripToThePlayer() {
+        assertEquals(
+            listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ONE, Player.REPEAT_MODE_ALL),
+            listOf(LightRepeatMode.Off, LightRepeatMode.One, LightRepeatMode.All)
+                .map { it.toMedia3RepeatMode() },
+        )
+        LightRepeatMode.entries.forEach {
+            assertEquals(it, repeatModeFor(it.toMedia3RepeatMode()))
+        }
     }
 }
