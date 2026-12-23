@@ -2,7 +2,7 @@
 
 ## What this repo is
 
-An unofficial Audiobookshelf client tool for the Light Phone III. The repo is a **fork of [lightphone/light-sdk](https://github.com/lightphone/light-sdk)** (git remote `upstream`); everything outside `tool/` is the inherited SDK. The tool is the `:tool` Gradle module, package `com.trentcowden.audiobookshelf`. Work happens in `tool/` unless an SDK change is truly needed. SDK edits are kept small and committed separately with an `SDK:` prefix (e.g. `81343e8`), so they're easy to upstream or re-apply after merging from `upstream`.
+An unofficial Audiobookshelf client tool for the Light Phone III. The repo is a **fork of [lightphone/light-sdk](https://github.com/lightphone/light-sdk)** (git remote `upstream`); everything outside `tool/` is the inherited SDK. The tool is the `:tool` Gradle module, package `com.trentcowden.audiobookshelf`. Work happens in `tool/`. Don't edit `sdk/`, `plugin/` or `gradle/libs.versions.toml`: Light's build server takes only `tool/build.gradle.kts`, `tool/lighttool.toml` and `tool/src/main/` and builds them against its own stock SDK, so changes elsewhere never ship. Propose SDK fixes upstream instead.
 
 `ref/` (git-ignored, may be missing) holds reference clones (light-sdk, fenleon/audiobooks, audiobookshelf-app, BookPlayer) and research notes in `ref/notes/*.md` (ABS API, the wedge analysis, Light UI conventions).
 

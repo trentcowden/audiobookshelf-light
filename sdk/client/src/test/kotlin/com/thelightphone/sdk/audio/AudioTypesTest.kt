@@ -2,7 +2,6 @@ package com.thelightphone.sdk.audio
 
 import android.media.AudioAttributes
 import android.media.MediaRecorder
-import android.view.KeyEvent
 import androidx.media3.common.Player
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -128,16 +127,6 @@ class AudioTypesTest {
             ),
             LightAudioUsage.Speech.hiddenExternalPlayerCommands().toSet()
         )
-    }
-
-    @Test
-    fun speechReadsHeadphonePreviousAndNextAsSeekSteps() {
-        assertEquals(Player.COMMAND_SEEK_BACK, LightAudioUsage.Speech.mediaKeySeekCommand(KeyEvent.KEYCODE_MEDIA_PREVIOUS))
-        assertEquals(Player.COMMAND_SEEK_FORWARD, LightAudioUsage.Speech.mediaKeySeekCommand(KeyEvent.KEYCODE_MEDIA_NEXT))
-        assertNull(LightAudioUsage.Speech.mediaKeySeekCommand(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
-        // Music keeps previous/next as track skips.
-        assertNull(LightAudioUsage.Music.mediaKeySeekCommand(KeyEvent.KEYCODE_MEDIA_NEXT))
-        assertNull(LightAudioUsage.Music.mediaKeySeekCommand(KeyEvent.KEYCODE_MEDIA_PREVIOUS))
     }
 
     @Test

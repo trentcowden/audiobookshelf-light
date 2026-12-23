@@ -93,7 +93,8 @@ dependencies {
         exclude(group = "androidx.camera")
     }
     testImplementation(libs.kotlin.test)
-    testImplementation(libs.ktor.client.mock)
+    // Not in the SDK's version catalog, and Light's build server uses its own copy of that.
+    testImplementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
