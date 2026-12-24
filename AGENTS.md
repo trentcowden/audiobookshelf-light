@@ -2,7 +2,7 @@
 
 ## What this repo is
 
-An unofficial Audiobookshelf client tool for the Light Phone III. The repo is a **fork of [lightphone/light-sdk](https://github.com/lightphone/light-sdk)** (git remote `upstream`); everything outside `tool/` is the inherited SDK. The tool is the `:tool` Gradle module, package `com.trentcowden.audiobookshelf`. Work happens in `tool/`. Don't edit `sdk/`, `plugin/` or `gradle/libs.versions.toml`: Light's build server takes only `gradle.properties` (its `sdkVersion` picks the SDK), `tool/build.gradle.kts`, `tool/lighttool.toml` and `tool/src/main/` and builds them against its own stock SDK, so changes elsewhere never ship. Propose SDK fixes upstream instead.
+Kol: an unofficial Audiobookshelf client for the Light Phone III. The repo is a **fork of [lightphone/light-sdk](https://github.com/lightphone/light-sdk)** (git remote `upstream`); everything outside `tool/` is the inherited SDK. The tool is the `:tool` Gradle module, package `com.trentcowden.kol`. Work happens in `tool/`. Don't edit `sdk/`, `plugin/` or `gradle/libs.versions.toml`: Light's build server takes only `gradle.properties` (its `sdkVersion` picks the SDK), `tool/build.gradle.kts`, `tool/lighttool.toml` and `tool/src/main/` and builds them against its own stock SDK, so changes elsewhere never ship. Propose SDK fixes upstream instead.
 
 `ref/` (git-ignored, may be missing) holds reference clones (light-sdk, fenleon/audiobooks, audiobookshelf-app, BookPlayer) and research notes in `ref/notes/*.md` (ABS API, the wedge analysis, Light UI conventions).
 
@@ -13,7 +13,7 @@ Needs JDK 17 and 21 plus the Android SDK (API 36). Always pass `-DlightSdk.toolO
 ```bash
 ./gradlew :tool:assembleDebug -DlightSdk.toolOnly=true        # build
 ./gradlew :tool:testDebugUnitTest -DlightSdk.toolOnly=true    # all unit tests
-./gradlew :tool:testDebugUnitTest -DlightSdk.toolOnly=true --tests 'com.trentcowden.audiobookshelf.ProgressPolicyTest'  # one class (add .methodName for one test)
+./gradlew :tool:testDebugUnitTest -DlightSdk.toolOnly=true --tests 'com.trentcowden.kol.ProgressPolicyTest'  # one class (add .methodName for one test)
 ./gradlew :tool:lintDebug -DlightSdk.toolOnly=true            # lint (RestrictedApi is an error)
 adb install -r tool/build/outputs/apk/debug/tool-debug.apk    # sideload
 adb logcat -s AbsPlayback                                     # player event log

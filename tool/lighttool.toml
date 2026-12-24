@@ -1,6 +1,6 @@
 [tool]
-id = "com.trentcowden.audiobookshelf"
-label = "Audiobookshelf"
+id = "com.trentcowden.kol"
+label = "Kol"
 versionCode = 4
 versionName = "1.1.1"
 permissions = ["android.permission.INTERNET"]

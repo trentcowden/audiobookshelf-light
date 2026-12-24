@@ -1,6 +1,6 @@
-# Audiobookshelf for Light Phone
+# Kol for Light Phone
 
-An [Audiobookshelf](https://www.audiobookshelf.org) client for the Light Phone III. Download books from your own server, listen offline, and keep your place in sync. Built with the [Light SDK](https://github.com/lightphone/light-sdk).
+Kol is an unofficial [Audiobookshelf](https://www.audiobookshelf.org) client for the Light Phone III. Download books from your own server, listen offline, and keep your place in sync. Built with the [Light SDK](https://github.com/lightphone/light-sdk).
 
 ## Features
 
@@ -18,12 +18,12 @@ An [Audiobookshelf](https://www.audiobookshelf.org) client for the Light Phone I
 
 ## Installing
 
-Side-load only for now. Audiobookshelf isn't in Light's Tool Library yet.
+Side-load only for now. Kol isn't in Light's Tool Library yet.
 
 Turn on USB debugging in Android's own settings (**Developer options → USB debugging**), not LightOS's. Then download the APK from [Releases](../../releases) and either drop it on [Light Phone Manager](https://github.com/greghare/light-phone-manager), or run:
 
 ```sh
-adb install -r audiobookshelf-*.apk
+adb install -r kol-*.apk
 ```
 
 To update, install the new APK the same way. No need to uninstall first. Uninstalling deletes your sign-in and downloaded books; your progress is safe on the server once it has synced.
