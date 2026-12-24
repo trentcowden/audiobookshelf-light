@@ -249,6 +249,25 @@ class ProgressSyncTest {
         assertEquals(before, local.positions["b"])
     }
 
+    @Test
+    fun loggingOutSendsEveryBooksProgress() = scope.runTest {
+        local.positions["a"] = LocalPosition(50.0, 1000.0, 300, unsynced = true)
+        local.positions["b"] = LocalPosition(700.0, 1000.0, 300, unsynced = true)
+        assertEquals(emptySet(), sync.sendUnsent(local.positions.toMap()))
+        assertEquals(listOf("patch 50.0", "patch 700.0"), server.calls)
+        assertTrue(local.positions.values.none { it.unsynced })
+    }
+
+    @Test
+    fun loggingOutOfflineReportsWhatWouldBeLost() = scope.runTest {
+        server.online = false
+        local.positions["a"] = LocalPosition(50.0, 1000.0, 300, unsynced = true)
+        local.positions["b"] = LocalPosition(700.0, 1000.0, 300, unsynced = true)
+        val before = local.positions.toMap()
+        assertEquals(setOf("a", "b"), sync.sendUnsent(before))
+        assertEquals(before, local.positions.toMap())
+    }
+
     /**
      * Paused here, listened on another device, came back: the phone takes the
      * other device's spot and never sends its old one back.

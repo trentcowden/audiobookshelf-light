@@ -6,6 +6,10 @@ import com.trentcowden.audiobookshelf.api.MediaProgress
 import com.trentcowden.audiobookshelf.library.CatalogBook
 import com.trentcowden.audiobookshelf.library.isListenable
 import com.trentcowden.audiobookshelf.library.toCatalogBook
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import java.io.File
@@ -38,6 +42,11 @@ object LibraryCache {
     @Volatile
     private var cached: CachedLibrary? = null
 
+    private val _progressChanges = MutableStateFlow(0)
+
+    /** Goes up when [updateProgress] records a change. */
+    val progressChanges: StateFlow<Int> = _progressChanges.asStateFlow()
+
     fun init(filesDir: File) = synchronized(this) {
         if (file != null) return@synchronized
         file = VersionedJsonFile(File(filesDir, "library_cache.json"), CachedLibrary.serializer(), 1, ::migrate)
@@ -54,6 +63,7 @@ object LibraryCache {
     fun updateProgress(itemId: String, progress: MediaProgress?) = synchronized(this) {
         val current = load() ?: return@synchronized
         save(current.copy(progress = if (progress == null) current.progress - itemId else current.progress + (itemId to progress)))
+        _progressChanges.update { it + 1 }
     }
 
     fun clear() = synchronized(this) {

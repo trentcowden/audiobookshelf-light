@@ -71,11 +71,8 @@ class SearchScreen(
     }
 
     private fun editQuery() {
-        navigateTo(
-            screenFactory = {
-                TextEditorScreen(it, EditorRequest(title = "Search", initialValue = viewModel.query.value, submitLabel = "SEARCH"))
-            },
-            resultCallback = { q -> if (q.isNotBlank()) viewModel.query.value = q.trim() },
-        )
+        editLine(title = "Search", initial = viewModel.query.value, submitLabel = "SEARCH") { q ->
+            if (q.isNotBlank()) viewModel.query.value = q.trim()
+        }
     }
 }

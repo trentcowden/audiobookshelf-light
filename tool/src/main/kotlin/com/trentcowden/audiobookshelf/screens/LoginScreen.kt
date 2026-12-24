@@ -126,20 +126,20 @@ class LoginScreen(sealedActivity: SealedLightActivity) :
                 // Fields are locked while connecting, so a login that finishes
                 // never lands while an editor is on top.
                 Field("Server:", ui.server, "audiobooks.example.com") {
-                    if (!ui.busy) edit("Server", ui.server, viewModel::setServer)
+                    if (!ui.busy) editLine("Server", ui.server, onDone = viewModel::setServer)
                 }
                 if (ui.useApiKey) {
                     Field("API key:", maskKey(ui.apiKey), "from Settings → API Keys") {
                         // Keys are long: keep what was typed so it can be continued.
-                        if (!ui.busy) edit("API key", ui.apiKey, viewModel::setApiKey, secret = true)
+                        if (!ui.busy) editLine("API key", ui.apiKey, secret = true, onDone = viewModel::setApiKey)
                     }
                 } else {
                     Field("Username:", ui.username, "username") {
-                        if (!ui.busy) edit("Username", ui.username, viewModel::setUsername)
+                        if (!ui.busy) editLine("Username", ui.username, onDone = viewModel::setUsername)
                     }
                     Field("Password:", "•".repeat(ui.password.length), "password") {
                         // Dots don't show where a typo is, so start over instead.
-                        if (!ui.busy) edit("Password", "", viewModel::setPassword, secret = true)
+                        if (!ui.busy) editLine("Password", "", secret = true, onDone = viewModel::setPassword)
                     }
                 }
                 LightText(
@@ -202,13 +202,6 @@ class LoginScreen(sealedActivity: SealedLightActivity) :
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-    }
-
-    private fun edit(title: String, initial: String, onResult: (String) -> Unit, secret: Boolean = false) {
-        navigateTo(
-            screenFactory = { TextEditorScreen(it, EditorRequest(title = title, initialValue = initial, secret = secret)) },
-            resultCallback = onResult,
-        )
     }
 }
 

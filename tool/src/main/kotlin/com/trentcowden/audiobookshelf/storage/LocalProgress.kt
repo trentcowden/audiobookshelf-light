@@ -1,5 +1,8 @@
 package com.trentcowden.audiobookshelf.storage
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -43,8 +46,20 @@ object LocalProgress : LocalPositions {
         ) { from, data -> if (from == 0) data else null } // v0: same map, no envelope
     }
 
+    private val _unsyncedIds = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Books with listening the server doesn't have yet (known once anything here has been read). */
+    val unsyncedIds: StateFlow<Set<String>> = _unsyncedIds.asStateFlow()
+
     private fun load(): MutableMap<String, LocalPosition> =
-        cache ?: (file?.read().orEmpty().toMutableMap()).also { cache = it }
+        cache ?: (file?.read().orEmpty().toMutableMap()).also {
+            cache = it
+            publishUnsynced(it)
+        }
+
+    private fun publishUnsynced(map: Map<String, LocalPosition>) {
+        _unsyncedIds.value = map.filterValues { it.unsynced }.keys.toSet()
+    }
 
     override fun get(itemId: String): LocalPosition? = synchronized(this) { load()[itemId] }
 
@@ -67,12 +82,14 @@ object LocalProgress : LocalPositions {
     /** Forget everything (sign-out: never push one account's listening into another). */
     fun clear() = synchronized(this) {
         cache = mutableMapOf()
+        publishUnsynced(emptyMap())
         file?.delete()
     }
 
     private fun put(itemId: String, position: LocalPosition) {
         val map = load()
         map[itemId] = position
+        publishUnsynced(map)
         file?.write(map)
     }
 }

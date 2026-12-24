@@ -16,6 +16,7 @@ import com.trentcowden.audiobookshelf.library.SeriesPosition
 import com.trentcowden.audiobookshelf.library.progressState
 import com.trentcowden.audiobookshelf.library.seriesPosition
 import com.trentcowden.audiobookshelf.library.bookRow
+import com.trentcowden.audiobookshelf.library.continueIds
 import com.trentcowden.audiobookshelf.library.isListenable
 import com.trentcowden.audiobookshelf.library.sortBooks
 import com.trentcowden.audiobookshelf.library.toCatalogBook
@@ -129,6 +130,29 @@ class CatalogTest {
         assertTrue(bookRow(book, server.copy(isFinished = true), older).finished)
         // …unless you've listened on this phone since (started it again).
         assertFalse(bookRow(book, server.copy(isFinished = true), offline).finished)
+    }
+
+    @Test
+    fun aBookPlayedToTheEndIsFinishedBeforeTheServerKnows() {
+        val server = MediaProgress(libraryItemId = "1", currentTime = 3_500.0, progress = 0.97, lastUpdate = 100)
+        val ended = LocalPosition(3_600.0, 3_600.0, updatedAt = 200, unsynced = true)
+        assertTrue(progressState(server, ended).finished)
+        assertTrue(bookRow(CatalogBook("1", title = "Dune"), server, ended).finished)
+        // Newer listening elsewhere wins.
+        assertFalse(progressState(server.copy(lastUpdate = 300), ended).finished)
+    }
+
+    @Test
+    fun continueLeavesOutBooksFinishedOrResetOnThisPhone() {
+        fun server(id: String) = id to MediaProgress(libraryItemId = id, currentTime = 1_000.0, progress = 0.3, lastUpdate = 100)
+        val local = mapOf(
+            "ended" to LocalPosition(3_600.0, 3_600.0, updatedAt = 200, unsynced = true),
+            "reset" to LocalPosition(0.0, 3_600.0, updatedAt = 200, unsynced = false),
+            "listening" to LocalPosition(1_500.0, 3_600.0, updatedAt = 200, unsynced = true),
+        )
+        val ids = listOf("ended", "listening", "reset", "elsewhere", "unknown")
+        val progress = mapOf(server("ended"), server("listening"), server("reset"), server("elsewhere"))
+        assertEquals(listOf("listening", "elsewhere", "unknown"), continueIds(ids, progress, local::get))
     }
 
     @Test

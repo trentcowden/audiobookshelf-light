@@ -471,7 +471,9 @@ open class AbsClient(engine: HttpClientEngine) : ProgressServer {
             throw AbsException("Not found on the server (it may have been removed).")
         }
         if (!response.status.isSuccess() && response.status != HttpStatusCode.NotFound) {
-            val detail = runCatching { response.bodyAsText().take(120) }.getOrDefault("")
+            // A proxy in front of the server answers with a web page: not worth showing.
+            val detail = runCatching { response.bodyAsText().trim().take(120) }.getOrDefault("")
+                .takeUnless { it.startsWith("<") }.orEmpty()
             throw AbsException("Server error (HTTP ${response.status.value}). $detail".trim())
         }
         return response

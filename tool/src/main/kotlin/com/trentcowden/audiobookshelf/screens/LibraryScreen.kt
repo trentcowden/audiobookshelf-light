@@ -27,6 +27,7 @@ import com.trentcowden.audiobookshelf.api.SignedOutException
 import com.trentcowden.audiobookshelf.downloads.Downloads
 import com.trentcowden.audiobookshelf.library.BookRow
 import com.trentcowden.audiobookshelf.library.bookRow
+import com.trentcowden.audiobookshelf.library.continueIds
 import com.trentcowden.audiobookshelf.library.isListenable
 import com.trentcowden.audiobookshelf.library.sortBooks
 import com.trentcowden.audiobookshelf.library.toCatalogBook
@@ -61,11 +62,12 @@ data class LibraryUiState(
 )
 
 /**
- * Whether the last library refresh failed and the list is from last time.
+ * Why the last library refresh failed, when the list shown is from last time;
+ * null when it worked.
  * Shown quietly in Settings, not on the home screen.
  */
 object LibraryStatus {
-    val offline = MutableStateFlow(false)
+    val problem = MutableStateFlow<String?>(null)
 }
 
 class LibraryViewModel : LightViewModel<Unit>() {
@@ -85,11 +87,15 @@ class LibraryViewModel : LightViewModel<Unit>() {
         if (library.books.isNotEmpty()) publishRows(loadedOnce = true)
         // A different library or sort order re-sorts what's already loaded.
         viewModelScope.launch { SettingsStore.settings.drop(1).collect { publishRows() } }
+        // Marking a book finished can complete after you've come back here.
+        viewModelScope.launch { LibraryCache.progressChanges.drop(1).collect { publishRows() } }
     }
 
     override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
         super.onScreenShow(screen)
         Downloads.resumeUnfinished()
+        // What you just listened to, without waiting for the server (or offline).
+        if (AuthStore.current != null && library.books.isNotEmpty()) publishRows(loadedOnce = true)
         refresh()
     }
 
@@ -98,7 +104,7 @@ class LibraryViewModel : LightViewModel<Unit>() {
         if (!signedIn) {
             // Signed out: forget the previous account's books.
             library = CachedLibrary()
-            LibraryStatus.offline.value = false
+            LibraryStatus.problem.value = null
             lastFullLoadAt = 0
             _ui.value = LibraryUiState(signedIn = false)
             return
@@ -117,19 +123,19 @@ class LibraryViewModel : LightViewModel<Unit>() {
                     withContext(Dispatchers.IO) { LibraryCache.save(fetched) }
                     // Online again: send positions from offline listening.
                     Playback.flushOfflineProgress()
-                    LibraryStatus.offline.value = false
+                    LibraryStatus.problem.value = null
                     _ui.update { it.copy(loading = false, error = null) }
                     publishRows(loadedOnce = true)
                 },
                 onFailure = { e ->
                     // With a listing to show, failing quietly is enough (Settings says so).
-                    LibraryStatus.offline.value = _ui.value.loadedOnce && e !is SignedOutException
+                    val message = (e as? AbsException)?.message ?: "Couldn't load your library."
+                    LibraryStatus.problem.value = message.takeIf { _ui.value.loadedOnce && e !is SignedOutException }
                     _ui.update {
                         it.copy(
                             loading = false,
                             signedIn = e !is SignedOutException,
-                            error = if (it.loadedOnce) null else
-                                (e as? AbsException)?.message ?: "Couldn't load your library.",
+                            error = if (it.loadedOnce) null else message,
                         )
                     }
                 },
@@ -180,7 +186,7 @@ class LibraryViewModel : LightViewModel<Unit>() {
         val byId = books.associateBy { it.id }
         fun row(book: com.trentcowden.audiobookshelf.library.CatalogBook) =
             bookRow(book, lib.progress[book.id], LocalProgress.get(book.id))
-        val continueRows = lib.inProgressIds.mapNotNull { byId[it] }.map(::row)
+        val continueRows = continueIds(lib.inProgressIds, lib.progress, LocalProgress::get).mapNotNull { byId[it] }.map(::row)
         val allRows = sortBooks(books, settings.sort).map(::row)
         val label = if (chosen != null && lib.libraries.size > 1) chosen.name else "All Books"
         return Triple(continueRows, allRows, label)
@@ -294,12 +300,9 @@ class LibraryScreen(sealedActivity: SealedLightActivity) :
 
     /** Keyboard first; the results screen is pushed once there's a query. */
     private fun openSearch(books: List<BookRow>) {
-        navigateTo(
-            screenFactory = { TextEditorScreen(it, EditorRequest(title = "Search", initialValue = "", submitLabel = "SEARCH")) },
-            resultCallback = { query ->
-                if (query.isNotBlank()) navigateTo(screenFactory = { SearchScreen(it, books, query.trim()) })
-            },
-        )
+        editLine(title = "Search", initial = "", submitLabel = "SEARCH") { query ->
+            if (query.isNotBlank()) navigateTo(screenFactory = { SearchScreen(it, books, query.trim()) })
+        }
     }
 
     private fun openLogin() {

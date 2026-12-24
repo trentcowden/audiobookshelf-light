@@ -4,6 +4,7 @@ import com.trentcowden.audiobookshelf.api.FinalSync
 import com.trentcowden.audiobookshelf.api.PlaybackSession
 import com.trentcowden.audiobookshelf.api.ProgressServer
 import com.trentcowden.audiobookshelf.api.SessionGoneException
+import com.trentcowden.audiobookshelf.storage.LocalPosition
 import com.trentcowden.audiobookshelf.storage.LocalPositions
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -120,6 +121,17 @@ internal class ProgressSync(
         withTimeoutOrNull(timeoutMs) { runCatching { reconcile(itemId, durationSec) } }
             ?: Result.failure(IllegalStateException("timed out"))
 
+    /**
+     * Sends every position in [unsent] (newest still wins), giving up after
+     * [timeoutMs] in total. Returns the books the server still doesn't have.
+     */
+    suspend fun sendUnsent(unsent: Map<String, LocalPosition>, timeoutMs: Long = SEND_ALL_TIMEOUT_MS): Set<String> {
+        withTimeoutOrNull(timeoutMs) {
+            for ((itemId, position) in unsent) tryReconcile(itemId, position.durationSec)
+        }
+        return unsent.keys.filterTo(mutableSetOf()) { hasUnsynced(it) }
+    }
+
     /** Asks the server for a playback session (bounded). Doesn't adopt it — see [adopt]. */
     suspend fun openSession(itemId: String): PlaybackSession? {
         lastReconnectAt = clock()
@@ -224,6 +236,7 @@ internal class ProgressSync(
         const val LOCAL_SAVE_INTERVAL_MS = 5_000L
         const val RECONNECT_INTERVAL_MS = 60_000L
         const val NETWORK_TIMEOUT_MS = 8_000L
+        const val SEND_ALL_TIMEOUT_MS = 12_000L
         private const val MAX_TICK_MS = 5_000L
     }
 }

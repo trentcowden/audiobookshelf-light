@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -367,9 +368,10 @@ object Playback {
             LibraryCache.updateProgress(itemId, null)
         }
 
-    private suspend fun changeProgress(itemId: String, change: suspend () -> Unit): String? {
+    /** Runs in [scope]: leaving the player screen cancels its own work, and mustn't cancel this halfway. */
+    private suspend fun changeProgress(itemId: String, change: suspend () -> Unit): String? = scope.async {
         lock.withLock { if (book?.itemId == itemId) unloadLocked() }
-        return try {
+        try {
             withContext(Dispatchers.IO) { change() }
             null
         } catch (e: AbsException) {
@@ -377,7 +379,7 @@ object Playback {
         } catch (e: Exception) {
             "Couldn't reach the server."
         }
-    }
+    }.await()
 
     /**
      * Escape hatch (Settings → Reset Player): stops playback, releases the
@@ -401,16 +403,26 @@ object Playback {
     }
 
     /**
-     * Sign-out: stop, save the final position and close the session while the
-     * sign-in still works, then forget it. [onDone] runs on the main thread.
+     * Sign-out: stop, save the final position and send everything the server
+     * doesn't have while the sign-in still works, then forget it all.
+     *
+     * If some books' progress can't be sent, nothing is forgotten and [onUnsent]
+     * gets their number, unless [discardUnsent]. Callbacks run on the main thread.
      */
-    fun signOut(onDone: () -> Unit) {
+    fun signOut(discardUnsent: Boolean, onUnsent: (Int) -> Unit, onDone: () -> Unit) {
         scope.launch {
             lock.withLock {
                 slot.ready?.let { runCatching { it.stop() } }
                 closeSessionLocked()
                 clearLoadedBook()
                 slot.drop()
+            }
+            if (!discardUnsent) {
+                val left = sync.sendUnsent(LocalProgress.unsynced())
+                if (left.isNotEmpty()) {
+                    onUnsent(left.size)
+                    return@launch
+                }
             }
             val auth = AuthStore.current
             AuthStore.clear()

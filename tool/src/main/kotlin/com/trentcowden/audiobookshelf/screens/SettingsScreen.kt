@@ -23,6 +23,7 @@ import com.trentcowden.audiobookshelf.playback.Playback
 import com.trentcowden.audiobookshelf.storage.AuthStore
 import com.trentcowden.audiobookshelf.storage.LibraryCache
 import com.trentcowden.audiobookshelf.storage.LibrarySort
+import com.trentcowden.audiobookshelf.storage.LocalProgress
 import com.trentcowden.audiobookshelf.storage.SettingsStore
 
 /** ChoiceScreen value for "every library" (results can't be null). */
@@ -30,6 +31,14 @@ private const val ALL_LIBRARIES = ""
 
 class SettingsViewModel : LightViewModel<Unit>() {
     val signingOut = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    init {
+        // Reads the saved positions, so unsyncedIds is right even offline after a restart.
+        LocalProgress.unsynced()
+    }
+
+    /** Stay here until logging out has finished (it's bounded): it closes this screen itself. */
+    override fun onBackPressed(): Boolean = signingOut.value
 }
 
 class SettingsScreen(sealedActivity: SealedLightActivity) :
@@ -54,12 +63,12 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                 if (auth != null) {
                     Info("Server", auth.serverUrl.removePrefix("https://"))
                     Info("Signed in as", auth.username + if (auth.usesApiKey) " (API key)" else "")
-                    val offline by LibraryStatus.offline.collectAsState()
-                    Info(
-                        "Connection",
-                        if (offline) "Offline — showing your library from last time. Progress syncs when you're back online."
-                        else "Online",
-                    )
+                    val problem by LibraryStatus.problem.collectAsState()
+                    Info("Connection", problem?.let { "$it Showing your library from last time." } ?: "Connected")
+                    // The book playing now is always a few seconds ahead of the server; that's not news.
+                    val playing = Playback.state.collectAsState().value?.takeIf { it.playing }?.itemId
+                    val waiting = LocalProgress.unsyncedIds.collectAsState().value.count { it != playing }
+                    if (waiting > 0) Info("Progress", "${books(waiting)} waiting to sync")
                 }
                 val settings by SettingsStore.settings.collectAsState()
                 // Only worth a choice when the server has more than one book library.
@@ -86,7 +95,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                 Info(
                     "Downloads",
                     if (downloaded == 0) "None yet" else
-                        "$downloaded book${if (downloaded == 1) "" else "s"} · ${formatMegabytes(Downloads.usedBytes())}",
+                        "${books(downloaded)} · ${formatMegabytes(Downloads.usedBytes())}",
                 )
                 Action("Reset Player", "If playback gets stuck, this stops it and starts the player fresh.") {
                     Playback.reset()
@@ -97,11 +106,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                         navigateTo(screenFactory = {
                             ConfirmScreen(it, "Log out of ${auth.serverUrl.removePrefix("https://")}?")
                         }) { confirmed ->
-                            if (confirmed && !viewModel.signingOut.value) {
-                                // Saves the final position before the sign-in is forgotten.
-                                viewModel.signingOut.value = true
-                                Playback.signOut(onDone = { goBack() })
-                            }
+                            if (confirmed) signOut(discardUnsent = false)
                         }
                     }
                 }
@@ -113,6 +118,30 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
             }
         }
     }
+
+    /** Logs out once all progress is on the server, or once you've agreed to lose what isn't. */
+    private fun signOut(discardUnsent: Boolean) {
+        if (viewModel.signingOut.value) return
+        viewModel.signingOut.value = true
+        Playback.signOut(
+            discardUnsent = discardUnsent,
+            onUnsent = { count ->
+                viewModel.signingOut.value = false
+                navigateTo(screenFactory = {
+                    ConfirmScreen(
+                        it,
+                        "Your progress in ${books(count)} couldn't be sent to the server. Log out and lose it?",
+                    )
+                }) { confirmed -> if (confirmed) signOut(discardUnsent = true) }
+            },
+            onDone = {
+                viewModel.signingOut.value = false
+                goBack()
+            },
+        )
+    }
+
+    private fun books(count: Int) = "$count book${if (count == 1) "" else "s"}"
 
     @Composable
     private fun Info(label: String, value: String) {

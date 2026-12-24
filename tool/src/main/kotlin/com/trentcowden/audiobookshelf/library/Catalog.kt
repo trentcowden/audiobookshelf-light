@@ -1,5 +1,6 @@
 package com.trentcowden.audiobookshelf.library
 
+import com.trentcowden.audiobookshelf.api.AbsClient
 import com.trentcowden.audiobookshelf.api.LibraryItem
 import com.trentcowden.audiobookshelf.api.MediaProgress
 import com.trentcowden.audiobookshelf.storage.LibrarySort
@@ -96,7 +97,7 @@ fun bookRow(book: CatalogBook, server: MediaProgress?, local: LocalPosition?): B
         title = book.title,
         author = book.author,
         progress = fraction?.takeIf { it > 0f }?.coerceAtMost(1f),
-        finished = server?.isFinished == true && !phoneIsNewer,
+        finished = progressState(server, local).finished,
         series = book.series,
         narrator = book.narrator,
     )
@@ -117,13 +118,35 @@ data class ProgressState(val finished: Boolean, val started: Boolean)
 
 /**
  * From the server's progress and the phone's: finished as the server says,
- * unless the phone has listened since; started when there's any position.
+ * unless the phone has listened since — then, if it reached the end. Started
+ * when there's any position.
  */
 fun progressState(server: MediaProgress?, local: LocalPosition?): ProgressState {
     val phoneIsNewer = local != null && (server == null || local.updatedAt > server.lastUpdate)
-    val finished = server?.isFinished == true && !phoneIsNewer
+    val finished = if (phoneIsNewer) {
+        AbsClient.isAtEnd(local!!.positionSec, local.durationSec)
+    } else {
+        server?.isFinished == true
+    }
     val positionSec = if (phoneIsNewer) local!!.positionSec else server?.currentTime ?: local?.positionSec ?: 0.0
     return ProgressState(finished = finished, started = finished || positionSec >= 1.0)
+}
+
+/**
+ * The books to list under Continue: the server's in-progress list, minus those
+ * this phone knows were finished or reset since. The server may not have heard
+ * yet: the list is fetched as you leave the player, while its last position is
+ * still being sent (or you're offline).
+ */
+fun continueIds(
+    inProgressIds: List<String>,
+    server: Map<String, MediaProgress>,
+    local: (String) -> LocalPosition?,
+): List<String> = inProgressIds.filter { id ->
+    val state = progressState(server[id], local(id))
+    // Listed by the server but no progress details here: trust the server.
+    val unknown = server[id] == null && local(id) == null
+    unknown || (state.started && !state.finished)
 }
 
 /**
