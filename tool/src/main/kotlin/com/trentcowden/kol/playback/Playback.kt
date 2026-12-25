@@ -156,7 +156,13 @@ object Playback {
 
     private object SlotEvents : PlayerSlot.Events {
         override fun onPlayingChanged(playing: Boolean, observedPause: Boolean) {
-            log("playing=$playing observedPause=$observedPause at ${_state.value?.positionMs}")
+            // wanted=false on a stop we didn't ask for means something else paused us
+            // (e.g. another app took audio focus); wanted=true means it's stalled.
+            val h = slot.current
+            log(
+                "playing=$playing observedPause=$observedPause wanted=${h?.playWhenReady?.value} " +
+                    "player=${h?.playbackState?.value} at ${_state.value?.positionMs}",
+            )
             pendingPause?.cancel()
             pendingPause = null
             if (!playing && System.currentTimeMillis() < seekingUntil) {
@@ -263,21 +269,36 @@ object Playback {
         }
     }
 
+    /**
+     * Pauses or resumes, decided by what's on screen *when you tap*, not once
+     * the [lock] is free: on a poor connection it can be held for seconds, and
+     * a second impatient tap would then pause the book just as it started.
+     */
     fun togglePlay() {
+        val now = _state.value ?: return
+        if (now.loading) return // already starting
+        if (now.playing) {
+            log("pause tapped")
+            seekingUntil = 0 // a real pause shows at once
+            pauseNow()
+            return
+        }
+        log("play tapped")
+        _state.update { it?.copy(loading = true) } // show the tap before any waiting
         scope.launch {
-            lock.withLock {
-                if (_state.value?.playing == true) {
-                    log("pause tapped")
-                    seekingUntil = 0 // a real pause shows at once
-                    slot.ensure()?.pause()
-                } else {
-                    resumeLocked()
-                }
+            try {
+                lock.withLock { resumeLocked() }
+            } finally {
+                _state.update { it?.copy(loading = false) }
             }
         }
     }
 
-    /** Seeks on the book's timeline (crossing file boundaries for multi-file books). */
+    /** Pauses without queueing behind a slow server check, when the player is connected. */
+    private fun pauseNow() {
+        slot.ready?.pause() ?: scope.launch { lock.withLock { slot.ensure()?.pause() } }
+    }
+
     /**
      * Seeks on the book's timeline (crossing file boundaries for multi-file
      * books). [dragging]: the seek bar is moving, so wait until it's released
@@ -465,7 +486,8 @@ object Playback {
             // on the old spot would beat the other device's newer progress.)
             val result = adoptServerPositionLocked(b, RESUME_CHECK_TIMEOUT_MS)
             // Offline: play straight away from the phone's position.
-            if (sync.session == null && result.isSuccess) openSessionLocked(b)
+            // The session is only for syncing, so it never delays playback.
+            if (sync.session == null && result.isSuccess) openSessionInBackground(b)
         }
         val now = _state.value ?: return
         val h = slot.ensure() ?: return
@@ -610,7 +632,8 @@ object Playback {
         val b = book ?: return
         sync.noteReconnectAttempt()
         saveLocal()
-        if (sync.tryReconcile(b.itemId, b.durationSec).isSuccess) openSessionLocked(b)
+        // Short, and the session opens in the background: seeking waits for this lock.
+        if (sync.tryReconcile(b.itemId, b.durationSec, RESUME_CHECK_TIMEOUT_MS).isSuccess) openSessionInBackground(b)
     }
 
     // ---- The handle and the book's timeline --------------------------------------
@@ -791,7 +814,7 @@ object Playback {
         log("sleep timer: pausing at ${_state.value?.positionMs}")
         _sleepTimer.value = null
         seekingUntil = 0
-        scope.launch { lock.withLock { slot.ready?.pause() } }
+        pauseNow()
     }
 
     /** Pausing a moment early keeps the next chapter's first words from slipping out. */
