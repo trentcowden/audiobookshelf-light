@@ -14,7 +14,7 @@ Kol is an unofficial [Audiobookshelf](https://www.audiobookshelf.org) client for
 
 ## Screenshots
 
-<img src="screenshots/1-library.png" width="240" alt="Library with books in progress" /> <img src="screenshots/2-search.png" width="240" alt="Search results for dungeon" /> <img src="screenshots/3-player.png" width="240" alt="Player" /> <img src="screenshots/4-chapters.png" width="240" alt="Chapter list" />
+<img src="screenshots/1-home.png" width="240" alt="Library with books in progress" /> <img src="screenshots/2-player.png" width="240" alt="Player" /> <img src="screenshots/3-chapters.png" width="240" alt="Chapter list" />
 
 ## Installing
 
