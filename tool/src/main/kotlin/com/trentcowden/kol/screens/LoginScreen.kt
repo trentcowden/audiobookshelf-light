@@ -22,6 +22,7 @@ import com.trentcowden.kol.AppInit
 import com.trentcowden.kol.api.AbsApi
 import com.trentcowden.kol.api.AbsException
 import com.trentcowden.kol.api.SingleSignOnOnlyException
+import com.trentcowden.kol.api.UnencryptedServerException
 import com.trentcowden.kol.storage.AuthStore
 import com.trentcowden.kol.storage.LastSignIn
 import kotlinx.coroutines.Dispatchers
@@ -58,8 +59,11 @@ class LoginViewModel(last: LastSignIn?) : LightViewModel<Boolean>() {
     fun setApiKey(value: String) = _ui.update { it.copy(apiKey = value.trim(), error = null) }
     fun toggleMethod() = _ui.update { it.copy(useApiKey = !it.useApiKey, error = null) }
 
-    /** Logs in; calls [onSuccess] on the main thread once the sign-in is saved. */
-    fun logIn(onSuccess: () -> Unit) {
+    /**
+     * Logs in; calls [onSuccess] on the main thread once the sign-in is saved, or
+     * [onUnencrypted] with the server's http:// address if the user has to agree to that first.
+     */
+    fun logIn(onUnencrypted: (String) -> Unit, onSuccess: () -> Unit) {
         val state = _ui.value
         if (state.busy) return
         val missing = when {
@@ -91,6 +95,11 @@ class LoginViewModel(last: LastSignIn?) : LightViewModel<Boolean>() {
                     onSuccess()
                 },
                 onFailure = { e ->
+                    if (e is UnencryptedServerException) {
+                        _ui.update { it.copy(busy = false) }
+                        onUnencrypted(e.serverUrl)
+                        return@launch
+                    }
                     val message = (e as? AbsException)?.message ?: "Login failed: ${e.message}"
                     // Password sign-in is off on this server: offer the API key fields.
                     val switchToKey = e is SingleSignOnOnlyException
@@ -160,12 +169,31 @@ class LoginScreen(sealedActivity: SealedLightActivity) :
             LightBottomBar(
                 items = listOf(
                     null,
-                    LightBarButton.Text(text = "LOG IN", onClick = {
-                        viewModel.logIn(onSuccess = { finishIfOnTop() })
-                    }),
+                    LightBarButton.Text(text = "LOG IN", onClick = ::logIn),
                     null,
                 ),
             )
+        }
+    }
+
+    private fun logIn() {
+        viewModel.logIn(onUnencrypted = ::askAboutUnencrypted, onSuccess = { finishIfOnTop() })
+    }
+
+    /** Nothing secret has been sent yet. Agreeing puts http:// in the address, so it's only asked once. */
+    private fun askAboutUnencrypted(serverUrl: String) {
+        if (!onTop) return // left the screen while connecting; LOG IN asks again
+        val secret = if (viewModel.ui.value.useApiKey) "API key" else "password"
+        navigateTo(screenFactory = {
+            ConfirmScreen(
+                it,
+                "This server's connection isn't encrypted. Others on the network could see your $secret. Log in anyway?",
+            )
+        }) { confirmed ->
+            if (confirmed) {
+                viewModel.setServer(serverUrl)
+                logIn()
+            }
         }
     }
 

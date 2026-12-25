@@ -38,7 +38,13 @@ Requires Audiobookshelf 2.0+ (2.26+ for API keys), an audiobook library (no podc
 
 ## Privacy
 
-The tool only talks to your Audiobookshelf server. No analytics or ads. Your password is used to sign in and never stored; the server's tokens are encrypted with the Android Keystore.
+No analytics, tracking or ads. The tool only talks to your Audiobookshelf server, and sends it:
+
+- your username and password, or your API key, to sign in
+- your place in each book, whether it's finished, and how long you listened
+- the app's version and the phone's model, which Audiobookshelf shows with your listening sessions
+
+Your password is never stored. The sign-in tokens or API key are kept on the phone, encrypted with the Android Keystore. If your server doesn't use HTTPS, the tool asks before sending your password or key unencrypted, unless you typed `http://` yourself.
 
 ## Known issues
 

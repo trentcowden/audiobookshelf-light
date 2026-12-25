@@ -5,6 +5,7 @@ import com.trentcowden.kol.api.AbsException
 import com.trentcowden.kol.api.PermanentDownloadException
 import com.trentcowden.kol.api.SignedOutException
 import com.trentcowden.kol.api.SingleSignOnOnlyException
+import com.trentcowden.kol.api.UnencryptedServerException
 import com.trentcowden.kol.storage.AuthState
 import com.trentcowden.kol.storage.AuthStore
 import io.ktor.client.engine.mock.MockEngine
@@ -100,7 +101,7 @@ class AbsClientTest {
     }
 
     @Test
-    fun fallsBackToPlainHttpForHomeServersTypedWithoutAScheme() = runTest {
+    fun asksBeforeSigningInOverPlainHttp() = runTest {
         handler = { req ->
             if (req.url.protocol.name == "https") throw IOException("connection refused")
             when (req.path) {
@@ -109,7 +110,12 @@ class AbsClientTest {
                 else -> status(HttpStatusCode.NotFound)
             }
         }
-        assertEquals("http://192.168.1.5:13378", client.login("192.168.1.5:13378", "trent", "pw").serverUrl)
+        val e = assertFailsWith<UnencryptedServerException> { client.login("192.168.1.5:13378", "trent", "pw") }
+        assertEquals("http://192.168.1.5:13378", e.serverUrl)
+        assertFailsWith<UnencryptedServerException> { client.loginWithApiKey("192.168.1.5:13378", "key-123") }
+        assertTrue(requests.all { it.path == "/status" }, "no password or key is sent before the user agrees")
+        // Agreed to (or typed) http://: signs in.
+        assertEquals("http://192.168.1.5:13378", client.login(e.serverUrl, "trent", "pw").serverUrl)
         // Typed with https://: no silent downgrade.
         assertFailsWith<AbsException> { client.login("https://192.168.1.5:13378", "trent", "pw") }
     }

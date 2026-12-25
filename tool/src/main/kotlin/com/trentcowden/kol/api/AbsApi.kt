@@ -52,6 +52,12 @@ open class AbsException(message: String, cause: Throwable? = null) : Exception(m
 /** The stored sign-in no longer works (refresh rejected) — the user has to log in again. */
 class SignedOutException : AbsException("Signed out. Please log in again.")
 
+/**
+ * Only plain http works at an address typed without a scheme. Signing in there sends the
+ * password or key unencrypted, so nothing secret is sent until the user agrees to it.
+ */
+class UnencryptedServerException(val serverUrl: String) : AbsException("This server's connection isn't encrypted.")
+
 /** The server no longer knows this playback session (restarted, or closed it as stale). */
 class SessionGoneException : AbsException("Playback session expired.")
 
@@ -144,16 +150,22 @@ open class AbsClient(engine: HttpClientEngine) : ProgressServer {
         return Reached(base, status)
     }
 
-    /** Typed without a scheme: try https first, then plain http (home-network servers). */
+    /**
+     * Typed without a scheme: try https first, then plain http (home-network servers), which
+     * throws [UnencryptedServerException] so the user can agree to it. Typing http:// is agreeing.
+     */
     suspend fun reachTypedServer(raw: String): Reached {
         val normalized = normalizeServerUrl(raw)
         if (normalized.isEmpty()) throw AbsException("Enter your server address.")
-        return try {
+        val reached = try {
             reach(normalized)
         } catch (e: AbsException) {
             if (hasScheme(raw)) throw e
             runCatching { reach("http://" + normalized.removePrefix("https://")) }.getOrNull() ?: throw e
         }
+        val agreed = raw.trim().startsWith("http://", true)
+        if (!agreed && reached.baseUrl.startsWith("http://", true)) throw UnencryptedServerException(reached.baseUrl)
+        return reached
     }
 
     /** Checks the server, logs in with username + password and returns the sign-in to persist. */
