@@ -1,6 +1,8 @@
 # Kol for Light Phone
 
-Kol is an unofficial [Audiobookshelf](https://www.audiobookshelf.org) client for the Light Phone III. Download books from your own server, listen offline, and keep your place in sync. Built with the [Light SDK](https://github.com/lightphone/light-sdk).
+Kol is an unofficial [Audiobookshelf](https://www.audiobookshelf.org) client for the Light Phone III. Connect to your own server to download audiobooks, listen offline, and sync your progress between devices. Includes chapters, playback speed, and a sleep timer.
+
+Built with the [Light SDK](https://github.com/lightphone/light-sdk).
 
 ## Features
 
