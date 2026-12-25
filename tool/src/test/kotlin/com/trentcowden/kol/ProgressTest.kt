@@ -167,6 +167,7 @@ private class FakeServer : ProgressServer {
     var online = true
     var progress: MediaProgress? = null
     var sessionGone = false
+    var delayMs = 0L
     val calls = mutableListOf<String>()
 
     private fun check() {
@@ -188,12 +189,14 @@ private class FakeServer : ProgressServer {
 
     override suspend fun syncSession(sessionId: String, currentTimeSec: Double, timeListenedSec: Double, durationSec: Double) {
         check()
+        kotlinx.coroutines.delay(delayMs)
         if (sessionGone) throw SessionGoneException()
         calls += "sync $currentTimeSec listened $timeListenedSec"
     }
 
     override suspend fun closeSession(sessionId: String, final: FinalSync?) {
         check()
+        kotlinx.coroutines.delay(delayMs)
         calls += if (final == null) "close" else "close ${final.currentTimeSec}"
     }
 }
@@ -375,6 +378,56 @@ class ProgressSyncTest {
         sync.syncNow("b", 50_000, 1000.0)
         testScheduler.advanceUntilIdle()
         assertEquals(listOf("patch 40.0", "patch 50.0"), server.calls)
+    }
+
+    @Test
+    fun aSlowServerGetsOnePositionAtATimeThenTheNewest() = scope.runTest {
+        sync.adopt(PlaybackSession("s1", "b"))
+        sync.markSaved(-1)
+        server.delayMs = 5_000
+        for (sec in listOf(10, 20, 30)) {
+            clock += 1_000
+            sync.saveLocal("b", sec * 1000L, 1000.0)
+            sync.syncNow("b", sec * 1000L, 1000.0)
+            testScheduler.advanceTimeBy(1_000)
+        }
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("sync 10.0 listened 0.0", "sync 30.0 listened 0.0"), server.calls)
+        assertFalse(local.positions["b"]!!.unsynced)
+    }
+
+    @Test
+    fun aHungSyncIsDroppedAndTheNextOneGoesThrough() = scope.runTest {
+        sync.adopt(PlaybackSession("s1", "b"))
+        sync.markSaved(-1)
+        server.delayMs = 60_000
+        sync.saveLocal("b", 10_000, 1000.0)
+        sync.syncNow("b", 10_000, 1000.0)
+        testScheduler.advanceUntilIdle()
+        assertTrue(local.positions["b"]!!.unsynced)
+        server.delayMs = 0
+        sync.syncNow("b", 10_000, 1000.0)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("sync 10.0 listened 0.0"), server.calls)
+        assertFalse(local.positions["b"]!!.unsynced)
+    }
+
+    @Test
+    fun closingInTheBackgroundSavesAtOnceAndSendsAfterAnEarlierSync() = scope.runTest {
+        sync.adopt(PlaybackSession("s1", "b"))
+        sync.markSaved(-1)
+        server.delayMs = 3_000
+        sync.saveLocal("b", 10_000, 1000.0)
+        sync.syncNow("b", 10_000, 1000.0)
+        testScheduler.advanceTimeBy(1_000)
+        clock += 1_000
+        sync.closeInBackground("b", 70_000, 1000.0)
+        assertEquals(70.0, local.positions["b"]!!.positionSec)
+        assertNull(sync.session)
+        assertTrue(server.calls.isEmpty())
+        sync.awaitClosed()
+        assertEquals(listOf("sync 10.0 listened 0.0", "close 70.0"), server.calls)
+        assertFalse(local.positions["b"]!!.unsynced)
     }
 
     @Test

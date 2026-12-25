@@ -33,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 /** What the player UI renders. Times are milliseconds on the book's timeline. */
 data class NowPlaying(
@@ -77,6 +78,8 @@ object Playback {
     /** Resuming after a pause this long first checks whether another device moved on. */
     private const val CHECK_SERVER_AFTER_PAUSE_MS = 60_000L
     private const val RESUME_CHECK_TIMEOUT_MS = 4_000L
+    /** A server check this fresh isn't repeated on Play (opening the player just did one). */
+    private const val SERVER_CHECK_FRESH_MS = 10_000L
     private const val LOOP_INTERVAL_MS = 1_000L
 
     /**
@@ -120,6 +123,10 @@ object Playback {
     private var seekingUntil = 0L
     private var pendingPause: Job? = null
     private var loopJob: Job? = null
+    private var flushJob: Job? = null
+    /** The last server check for the loaded book: when it ended, and whether the server answered. */
+    private var serverCheckedAt = 0L
+    private var serverAnswered = false
 
     // ---- Activity lifecycle ------------------------------------------------------
 
@@ -392,6 +399,7 @@ object Playback {
     /** Runs in [scope]: leaving the player screen cancels its own work, and mustn't cancel this halfway. */
     private suspend fun changeProgress(itemId: String, change: suspend () -> Unit): String? = scope.async {
         lock.withLock { if (book?.itemId == itemId) unloadLocked() }
+        sync.awaitClosed() // an old position mustn't land after this change
         try {
             withContext(Dispatchers.IO) { change() }
             null
@@ -411,9 +419,12 @@ object Playback {
             lock.withLock {
                 // Get a connected handle (building one if needed) so stop()
                 // actually reaches the playback service instead of being dropped.
-                slot.ensure()?.let { h -> runCatching { h.stop() } }
-                closeSessionLocked()
+                // Saved first, and the server told in the background: a poor
+                // connection mustn't hold up the way out of a stuck player.
+                // Unloaded before stop(), which jumps to 0: that's not progress.
+                closeSessionInBackgroundLocked()
                 clearLoadedBook()
+                slot.ensure()?.let { h -> runCatching { h.stop() } }
                 slot.drop()
                 // If the SDK still refuses to build a player, the only remaining
                 // fix is a fresh process — LightOS has no force-stop, so do it for
@@ -433,11 +444,10 @@ object Playback {
     fun signOut(discardUnsent: Boolean, onUnsent: (Int) -> Unit, onDone: () -> Unit) {
         scope.launch {
             lock.withLock {
-                slot.ready?.let { runCatching { it.stop() } }
-                closeSessionLocked()
-                clearLoadedBook()
+                unloadLocked()
                 slot.drop()
             }
+            sync.awaitClosed()
             if (!discardUnsent) {
                 val left = sync.sendUnsent(LocalProgress.unsynced())
                 if (left.isNotEmpty()) {
@@ -463,14 +473,23 @@ object Playback {
     }
 
     /**
-     * Pushes progress from offline listening to the server (books other than
-     * the loaded one). Called when the library refreshes successfully.
+     * Pushes progress from offline listening to the server, including the
+     * loaded book's when it's paused (while it plays, the loop does that).
+     * Called when the library shows.
      */
     fun flushOfflineProgress() {
-        scope.launch {
-            val loaded = book?.itemId
-            LocalProgress.unsynced().forEach { (itemId, local) ->
-                if (itemId != loaded) runCatching { sync.reconcile(itemId, local.durationSec) }
+        if (flushJob?.isActive == true) return
+        flushJob = scope.launch {
+            sync.awaitClosed()
+            for ((itemId, local) in LocalProgress.unsynced()) {
+                if (itemId != book?.itemId) {
+                    sync.tryReconcile(itemId, local.durationSec)
+                } else {
+                    lock.withLock {
+                        book?.takeIf { it.itemId == itemId && _state.value?.playing != true }
+                            ?.let { adoptServerPositionLocked(it, RESUME_CHECK_TIMEOUT_MS) }
+                    }
+                }
             }
         }
     }
@@ -484,10 +503,11 @@ object Playback {
             // Another device may have moved this book on while it sat paused here.
             // (No saveLocal() first: pausing already saved, and a fresh timestamp
             // on the old spot would beat the other device's newer progress.)
-            val result = adoptServerPositionLocked(b, RESUME_CHECK_TIMEOUT_MS)
+            val fresh = System.currentTimeMillis() - serverCheckedAt < SERVER_CHECK_FRESH_MS
+            val answered = if (fresh) serverAnswered else adoptServerPositionLocked(b, RESUME_CHECK_TIMEOUT_MS).isSuccess
             // Offline: play straight away from the phone's position.
             // The session is only for syncing, so it never delays playback.
-            if (sync.session == null && result.isSuccess) openSessionInBackground(b)
+            if (sync.session == null && answered) openSessionInBackground(b)
         }
         val now = _state.value ?: return
         val h = slot.ensure() ?: return
@@ -512,6 +532,8 @@ object Playback {
     private suspend fun adoptServerPositionLocked(b: DownloadedBook, timeoutMs: Long): Result<Double?> {
         val result = sync.tryReconcile(b.itemId, b.durationSec, timeoutMs)
         if (book?.itemId != b.itemId) return result
+        serverCheckedAt = System.currentTimeMillis()
+        serverAnswered = result.isSuccess
         val serverMs = ProgressPolicy.adoptedPositionMs(result.getOrNull(), _state.value?.positionMs ?: 0)
         if (serverMs != null) {
             log("adopting server position $serverMs (was ${_state.value?.positionMs})")
@@ -539,8 +561,10 @@ object Playback {
         }
         // Silence and close out whatever was loaded, saving its progress.
         slot.ready?.let { runCatching { it.pause() } }
-        closeSessionLocked()
+        yield() // let that pause be recorded for the old book, not the new one
+        closeSessionInBackgroundLocked()
         book = b
+        serverCheckedAt = 0
         _state.value = NowPlaying(
             itemId = itemId,
             title = b.title,
@@ -552,16 +576,17 @@ object Playback {
             loading = true,
         )
         val target: Long
+        var openSession = true
         if (startAtMs != null) {
             sync.resetClock()
             sync.markSaved(-1) // a chosen spot counts as new progress
             target = startAtMs.coerceIn(0, b.durationMs)
         } else {
             // Online: newest of phone/server. Offline: newest of phone and the last listing.
-            val reconciled = sync.tryReconcile(itemId, b.durationSec)
+            val reconciled = sync.tryReconcile(itemId, b.durationSec, RESUME_CHECK_TIMEOUT_MS)
             val startSec = reconciled.getOrNull()
                 ?: if (reconciled.isSuccess) LocalProgress.get(itemId)?.positionSec ?: 0.0 else bestKnownPositionSec(itemId)
-            if (reconciled.isSuccess) openSessionLocked(b)
+            openSession = reconciled.isSuccess
             sync.resetClock()
             sync.markSaved((startSec * 1000).toLong())
             target = ProgressPolicy.restartIfFinished((startSec * 1000).toLong(), b.durationMs)
@@ -577,13 +602,15 @@ object Playback {
         loadQueue(h, b, target)
         startAndVerify(h)
         startLoop()
-        if (startAtMs != null) openSessionInBackground(b)
+        if (openSession) openSessionInBackground(b)
     }
 
     private suspend fun unloadLocked() {
-        slot.ready?.let { runCatching { it.stop() } }
+        slot.ready?.let { runCatching { it.pause() } }
         closeSessionLocked()
         clearLoadedBook()
+        // Last: stop() jumps to 0, which mustn't be saved as progress.
+        slot.ready?.let { runCatching { it.stop() } }
     }
 
     private fun clearLoadedBook() {
@@ -600,15 +627,11 @@ object Playback {
         sync.close(b.itemId, _state.value?.takeIf { it.itemId == b.itemId }?.positionMs, b.durationSec)
     }
 
-    /** Opens a sync session while holding the lock (bounded; stays offline on failure). */
-    private suspend fun openSessionLocked(b: DownloadedBook) {
-        val opened = sync.openSession(b.itemId) ?: return
-        if (book?.itemId == b.itemId) {
-            sync.adopt(opened)
-            sync.resetClock()
-        } else {
-            sync.discard(opened)
-        }
+    /** [closeSessionLocked] without waiting for the server; the position is saved on the phone at once. */
+    private fun closeSessionInBackgroundLocked() {
+        val b = book ?: return
+        pendingSeekWithinTrackMs = null
+        sync.closeInBackground(b.itemId, _state.value?.takeIf { it.itemId == b.itemId }?.positionMs, b.durationSec)
     }
 
     /** Opens the sync session without holding the lock, so taps stay responsive meanwhile. */

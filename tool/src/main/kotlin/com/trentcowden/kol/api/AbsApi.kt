@@ -30,6 +30,10 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -109,6 +113,9 @@ open class AbsClient(engine: HttpClientEngine) : ProgressServer {
     }
 
     private val refreshLock = Mutex()
+
+    /** Outlives any one caller, for work that mustn't stop halfway (see [refreshTokens]). */
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // ---- Sign-in -------------------------------------------------------------
 
@@ -492,8 +499,18 @@ open class AbsClient(engine: HttpClientEngine) : ProgressServer {
         }
     }
 
-    /** Exchanges the refresh token for new tokens. Concurrent callers share one refresh. */
-    internal suspend fun refreshTokens(stale: AuthState): AuthState = refreshLock.withLock {
+    /**
+     * Exchanges the refresh token for new tokens. Concurrent callers share one refresh.
+     *
+     * A caller that stops waiting (Play gives the server a few seconds) doesn't
+     * stop the refresh: the server swaps the refresh token as soon as it gets
+     * the request, so dropping the answer would leave us with a dead one, and
+     * signed out.
+     */
+    internal suspend fun refreshTokens(stale: AuthState): AuthState =
+        refreshScope.async { refreshNow(stale) }.await()
+
+    private suspend fun refreshNow(stale: AuthState): AuthState = refreshLock.withLock {
         val current = AuthStore.current ?: throw SignedOutException()
         // Someone else already refreshed while we waited for the lock.
         if (current.accessToken != stale.accessToken) return@withLock current

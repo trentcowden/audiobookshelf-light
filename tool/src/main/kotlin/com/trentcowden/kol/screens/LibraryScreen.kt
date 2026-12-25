@@ -102,13 +102,11 @@ class LibraryViewModel : LightViewModel<Unit>() {
     fun refresh(force: Boolean = false) {
         val signedIn = AuthStore.current != null
         if (!signedIn) {
-            // Signed out: forget the previous account's books.
-            library = CachedLibrary()
-            LibraryStatus.problem.value = null
-            lastFullLoadAt = 0
-            _ui.value = LibraryUiState(signedIn = false)
+            showSignedOut()
             return
         }
+        // Not after the listing below: that can time out on a poor connection.
+        Playback.flushOfflineProgress()
         _ui.update { it.copy(signedIn = true) }
         if (_ui.value.loading) return
         val fullLoad = force || library.books.isEmpty() ||
@@ -121,25 +119,44 @@ class LibraryViewModel : LightViewModel<Unit>() {
                     if (fullLoad) lastFullLoadAt = System.currentTimeMillis()
                     library = fetched
                     withContext(Dispatchers.IO) { LibraryCache.save(fetched) }
-                    // Online again: send positions from offline listening.
-                    Playback.flushOfflineProgress()
                     LibraryStatus.problem.value = null
                     _ui.update { it.copy(loading = false, error = null) }
                     publishRows(loadedOnce = true)
                 },
                 onFailure = { e ->
+                    if (e is SignedOutException) {
+                        showSignedOut()
+                        return@fold
+                    }
                     // With a listing to show, failing quietly is enough (Settings says so).
                     val message = (e as? AbsException)?.message ?: "Couldn't load your library."
-                    LibraryStatus.problem.value = message.takeIf { _ui.value.loadedOnce && e !is SignedOutException }
+                    LibraryStatus.problem.value = message.takeIf { _ui.value.loadedOnce }
                     _ui.update {
                         it.copy(
                             loading = false,
-                            signedIn = e !is SignedOutException,
                             error = if (it.loadedOnce) null else message,
                         )
                     }
                 },
             )
+        }
+    }
+
+    /**
+     * Logging out forgets the library, so nothing is left to show. A sign-in
+     * that expired keeps it: the books on the phone still play, which matters
+     * most where there's no signal to sign in again.
+     */
+    private fun showSignedOut() {
+        library = LibraryCache.load() ?: CachedLibrary()
+        LibraryStatus.problem.value = null
+        lastFullLoadAt = 0
+        if (library.books.isEmpty()) {
+            rowsJob?.cancel()
+            _ui.value = LibraryUiState(signedIn = false)
+        } else {
+            _ui.update { it.copy(signedIn = false, loading = false, error = null) }
+            publishRows()
         }
     }
 
@@ -170,25 +187,34 @@ class LibraryViewModel : LightViewModel<Unit>() {
     private fun publishRows(loadedOnce: Boolean = _ui.value.loadedOnce) {
         val snapshot = library
         val settings = SettingsStore.settings.value
+        val downloadedOnly = !_ui.value.signedIn
         rowsJob?.cancel()
         rowsJob = viewModelScope.launch {
-            val (continueRows, allRows, label) = withContext(Dispatchers.Default) { buildRows(snapshot, settings) }
+            val (continueRows, allRows, label) = withContext(Dispatchers.Default) { buildRows(snapshot, settings, downloadedOnly) }
             _ui.update {
                 it.copy(continueListening = continueRows, allBooks = allRows, allBooksLabel = label, loadedOnce = loadedOnce)
             }
         }
     }
 
-    private fun buildRows(lib: CachedLibrary, settings: Settings): Triple<List<BookRow>, List<BookRow>, String> {
+    private fun buildRows(
+        lib: CachedLibrary,
+        settings: Settings,
+        downloadedOnly: Boolean,
+    ): Triple<List<BookRow>, List<BookRow>, String> {
         // A library that's gone from the server falls back to all of them.
-        val chosen = lib.libraries.firstOrNull { it.id == settings.libraryId }
-        val books = if (chosen == null) lib.books else lib.books.filter { it.libraryId == chosen.id }
+        val chosen = lib.libraries.firstOrNull { it.id == settings.libraryId }.takeUnless { downloadedOnly }
+        val books = when {
+            downloadedOnly -> lib.books.filter { Downloads.book(it.id) != null }
+            chosen == null -> lib.books
+            else -> lib.books.filter { it.libraryId == chosen.id }
+        }
         val byId = books.associateBy { it.id }
         fun row(book: com.trentcowden.kol.library.CatalogBook) =
             bookRow(book, lib.progress[book.id], LocalProgress.get(book.id))
         val continueRows = continueIds(lib.inProgressIds, lib.progress, LocalProgress::get).mapNotNull { byId[it] }.map(::row)
         val allRows = sortBooks(books, settings.sort).map(::row)
-        val label = if (chosen != null && lib.libraries.size > 1) chosen.name else "All Books"
+        val label = if (downloadedOnly) "Downloaded" else if (chosen != null && lib.libraries.size > 1) chosen.name else "All Books"
         return Triple(continueRows, allRows, label)
     }
 
@@ -213,7 +239,8 @@ class LibraryScreen(sealedActivity: SealedLightActivity) :
 
     override fun willShow() {
         super.willShow()
-        if (AuthStore.current == null && !viewModel.promptedLogin) {
+        val hasBooks = LibraryCache.load()?.books.orEmpty().any { Downloads.book(it.id) != null }
+        if (AuthStore.current == null && !viewModel.promptedLogin && !hasBooks) {
             viewModel.promptedLogin = true
             openLogin()
         }
@@ -227,12 +254,17 @@ class LibraryScreen(sealedActivity: SealedLightActivity) :
 
         AbsScreenScaffold {
             when {
-                !ui.signedIn -> CenteredMessage("Sign in to your Audiobookshelf server to see your books.")
+                !ui.signedIn && ui.allBooks.isEmpty() -> CenteredMessage("Sign in to your Audiobookshelf server to see your books.")
                 !ui.loadedOnce && ui.loading -> CenteredMessage("Loading your library…")
                 !ui.loadedOnce && ui.error != null -> CenteredMessage(ui.error!!)
                 ui.allBooks.isEmpty() && !ui.loadedOnce -> CenteredMessage("Loading your library…")
                 ui.allBooks.isEmpty() -> CenteredMessage("No audiobooks in this library yet.")
                 else -> BookList(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (!ui.signedIn) {
+                        item(key = "signed-out") {
+                            SectionLabel("Signed out. Log in to sync and see all your books.", top = TOP_MARGIN)
+                        }
+                    }
                     // The top margin scrolls with the list, so rows reach the
                     // screen's edge instead of being cut off below it.
                     if (ui.continueListening.isEmpty()) {

@@ -174,6 +174,28 @@ class AbsClientTest {
         assertEquals("refresh-2", AuthStore.current?.refreshToken)
     }
 
+    /** Giving up on a slow server mid-refresh must still keep the new tokens: the old ones are dead. */
+    @Test
+    fun aRefreshOutlivesACallerThatStopsWaiting() = kotlinx.coroutines.runBlocking {
+        AuthStore.save(signedIn)
+        var validRefresh = "refresh-1"
+        handler = { req ->
+            when {
+                req.path == "/auth/refresh" && req.headers["x-refresh-token"] != validRefresh -> status(HttpStatusCode.Unauthorized)
+                req.path == "/auth/refresh" -> {
+                    validRefresh = "refresh-2"
+                    kotlinx.coroutines.delay(400)
+                    ok("""{"user":{"username":"trent","accessToken":"access-2","refreshToken":"refresh-2"}}""")
+                }
+                req.headers[HttpHeaders.Authorization] == "Bearer access-1" -> status(HttpStatusCode.Unauthorized)
+                else -> ok("""{"username":"trent","mediaProgress":[]}""")
+            }
+        }
+        assertNull(kotlinx.coroutines.withTimeoutOrNull(150) { client.mediaProgress() })
+        client.mediaProgress()
+        assertEquals("refresh-2", AuthStore.current?.refreshToken)
+    }
+
     @Test
     fun aRejectedRefreshSignsOut() = runTest {
         AuthStore.save(signedIn)
