@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
 import com.thelightphone.sdk.ui.LightLazyScrollView
 
@@ -48,18 +50,35 @@ import com.thelightphone.sdk.ui.LightLazyScrollView
  * smoothly as ten. The SDK's lazy list sizes its scroll bar from one item
  * height; rows here vary (wrapped titles, series), so it gets the average
  * height of the rows seen so far.
+ *
+ * The SDK narrows the rows when it shows the scroll bar. In a list about one
+ * screen long that can wrap titles, which changes whether the bar is needed, so
+ * the layout jumps. [steadyWidth] keeps the bar's space free either way.
  */
 @Composable
 fun BookList(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    steadyWidth: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val unitPx = with(LocalDensity.current) { 1f.gridUnitsAsDp().toPx() }
-    var averageHeight by remember { mutableFloatStateOf(INITIAL_ROW_HEIGHT) }
+    var averageHeight by remember {
+        // A list you come back to starts from the rows it last showed. A wrong
+        // guess can hide the scroll bar for a moment, which rewraps the rows
+        // and moves the list.
+        val seen = Snapshot.withoutReadObservation { listState.layoutInfo.visibleItemsInfo.map { it.size } }
+        mutableFloatStateOf(if (seen.isEmpty()) INITIAL_ROW_HEIGHT else seen.average().toFloat() / unitPx)
+    }
     LaunchedEffect(listState, unitPx) {
         val heights = mutableMapOf<Any, Int>()
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.key to it.size } }.collect { visible ->
+        var count = 0
+        snapshotFlow {
+            listState.layoutInfo.run { totalItemsCount to visibleItemsInfo.map { it.key to it.size } }
+        }.collect { (total, visible) ->
+            // Different rows (a search was narrowed): the old ones say nothing about these.
+            if (total != count) heights.clear()
+            count = total
             visible.forEach { (key, size) -> heights[key] = size }
             if (heights.isNotEmpty()) {
                 val average = heights.values.average().toFloat() / unitPx
@@ -68,13 +87,22 @@ fun BookList(
             }
         }
     }
+    // The same sum the SDK does to decide whether to show its scroll bar.
+    val scrollBarHidden by remember(listState, unitPx) {
+        derivedStateOf {
+            listState.layoutInfo.run { totalItemsCount * averageHeight * unitPx <= viewportSize.height }
+        }
+    }
     LightLazyScrollView(
-        modifier = modifier,
+        modifier = if (steadyWidth && scrollBarHidden) modifier.padding(end = SCROLL_BAR_SPACE.gridUnitsAsDp()) else modifier,
         listState = listState,
         uniformItemHeightGridUnits = averageHeight,
         content = content,
     )
 }
+
+/** What the SDK takes from the rows' width when it shows the scroll bar: the bar and a gap (grid units). */
+private const val SCROLL_BAR_SPACE = 4f
 
 /** Starting guess for a row's height (grid units) until real rows are measured. */
 private const val INITIAL_ROW_HEIGHT = 4f

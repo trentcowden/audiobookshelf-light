@@ -38,7 +38,7 @@ There's no Application class in a Light tool, so state lives in process-wide `ob
   - `ProgressSync` saves position locally every few seconds and syncs it to the server through a playback session. Offline positions are marked unsynced and uploaded later.
   - `ProgressPolicy` holds the pure, tested rules for where a book resumes (local vs server reconcile: newer wins; rewind 15s after a pause over 5 minutes).
 - **`library/`**: `Catalog` sorting, search, list rows.
-- **`screens/`**: Compose UI on the SDK's `LightScreen`/`LightViewModel`. `AbsScreen.kt` contains `ActivityWatch`, which detects activity teardown (the SDK doesn't report it) so the player handle can be released.
+- **`screens/`**: Compose UI on the SDK's `LightScreen`/`LightViewModel`. `AbsScreen.kt` contains `ActivityWatch`, which detects activity teardown (the SDK doesn't report it) so the player handle can be released. `SearchScreen` places the SDK's embedded keyboard (`SearchKeyboard.kt`) itself so results follow each keystroke; `editText` fills the screen and returns the text only at the end. Use `editLine` for any other text entry. After an SDK update, check that search still types.
 
 ### The detached-audio wedge (read before touching playback)
 

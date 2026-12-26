@@ -105,7 +105,6 @@ abstract class AbsScreen<R, VM : LightViewModel<R>>(
     protected fun editLine(
         title: String,
         initial: String,
-        submitLabel: String = "DONE",
         secret: Boolean = false,
         onDone: (String) -> Unit,
     ) {
@@ -117,7 +116,7 @@ abstract class AbsScreen<R, VM : LightViewModel<R>>(
             singleLine = true,
             autoCapitalize = false,
             password = secret,
-            submitLabel = submitLabel,
+            submitLabel = "DONE",
         ) { result ->
             editing = false
             if (result is LightTextEditResult.Submitted) {

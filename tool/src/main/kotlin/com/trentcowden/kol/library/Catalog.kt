@@ -161,22 +161,32 @@ fun primarySeries(seriesName: String?): String? {
 }
 
 /**
- * Every word of the query must appear somewhere in the title, author, series
- * or narrator (case- and accent-insensitive). Title matches sort first.
+ * Searches [books] as you type. The text to search is prepared once, since
+ * doing it on every keystroke is slow for a big library.
  */
-fun searchBooks(books: List<BookRow>, query: String): List<BookRow> {
-    val words = normalize(query).split(' ').filter { it.isNotBlank() }
-    if (words.isEmpty()) return emptyList()
-    return books
-        .map { book ->
-            val title = normalize(book.title)
-            val haystack = listOfNotNull(title, book.author, book.series, book.narrator)
-                .joinToString(" ") { normalize(it) }
-            book to (words.all { haystack.contains(it) } to words.all { title.contains(it) })
-        }
-        .filter { (_, match) -> match.first }
-        .sortedByDescending { (_, match) -> match.second }
-        .map { it.first }
+class BookSearch(private val books: List<BookRow>) {
+    private class Entry(val book: BookRow, val title: String, val everything: String)
+
+    private val entries = books.map { book ->
+        val title = normalize(book.title)
+        val others = listOfNotNull(book.author, book.series, book.narrator).map(::normalize)
+        Entry(book, title, (listOf(title) + others).joinToString(" "))
+    }
+
+    /**
+     * Every word of the query must appear somewhere in the title, author, series
+     * or narrator (case- and accent-insensitive). Title matches sort first. All
+     * the books when nothing is typed.
+     */
+    fun search(query: String): List<BookRow> {
+        if (query.isBlank()) return books
+        val words = normalize(query).split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        return entries
+            .filter { entry -> words.all { it in entry.everything } }
+            .sortedByDescending { entry -> words.all { it in entry.title } }
+            .map { it.book }
+    }
 }
 
 private fun normalize(text: String): String =

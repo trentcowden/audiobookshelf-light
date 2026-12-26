@@ -7,7 +7,7 @@ Built with the [Light SDK](https://github.com/lightphone/light-sdk).
 ## Features
 
 - Sign in with a username and password, or an API key (for single sign-on servers)
-- Library with Continue and All Books, search by title, author, series or narrator, and a choice of library and sort order. Works offline
+- Library with Continue and All Books, search as you type by title, author, series or narrator, and a choice of library and sort order. Works offline
 - Books download to the phone and play from there. Interrupted downloads resume
 - Player: play/pause, skip 15 seconds, a seek bar (tap the times to switch between book and chapter), chapter list, speed (0.75x–2x), sleep timer (minutes or end of chapter), mark finished or not started
 - Plays in the background

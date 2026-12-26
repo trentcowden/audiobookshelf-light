@@ -7,7 +7,7 @@ import com.trentcowden.kol.screens.chapterStartMs
 import com.trentcowden.kol.screens.formatSpeed
 import com.trentcowden.kol.library.BookRow
 import com.trentcowden.kol.library.primarySeries
-import com.trentcowden.kol.library.searchBooks
+import com.trentcowden.kol.library.BookSearch
 import com.trentcowden.kol.screens.formatTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,14 +57,17 @@ class LogicTest {
             BookRow("3", "Kings of the Wyld", "Nicholas Eames", null, false),
             BookRow("4", "Les Misérables", "Victor Hugo", null, false),
         )
-        assertEquals(listOf("1", "2"), searchBooks(books, "sanderson").map { it.id })
-        assertEquals(listOf("1"), searchBooks(books, "stormlight kings").map { it.id })
-        assertEquals(listOf("1", "3"), searchBooks(books, "kings").map { it.id })
+        assertEquals(listOf("1", "2"), BookSearch(books).search("sanderson").map { it.id })
+        assertEquals(listOf("1"), BookSearch(books).search("stormlight kings").map { it.id })
+        assertEquals(listOf("1", "3"), BookSearch(books).search("kings").map { it.id })
         // A title match outranks an author-only match.
         val ranked = listOf(BookRow("a", "Dune", "Hugo Kingsley", null, false), BookRow("b", "Kings Rising", "C. S. Pacat", null, false))
-        assertEquals(listOf("b", "a"), searchBooks(ranked, "kings").map { it.id })
-        assertEquals(listOf("4"), searchBooks(books, "miserables").map { it.id })
-        assertEquals(emptyList(), searchBooks(books, "   ").map { it.id })
+        assertEquals(listOf("b", "a"), BookSearch(ranked).search("kings").map { it.id })
+        assertEquals(listOf("4"), BookSearch(books).search("miserables").map { it.id })
+        assertEquals(emptyList(), BookSearch(books).search("tolkien").map { it.id })
+        assertEquals(emptyList(), BookSearch(books).search("?").map { it.id })
+        // Nothing typed yet: everything, in the library's order.
+        assertEquals(books, BookSearch(books).search("   "))
     }
 
     @Test

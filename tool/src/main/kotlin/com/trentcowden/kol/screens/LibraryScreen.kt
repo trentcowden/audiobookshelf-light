@@ -296,7 +296,7 @@ class LibraryScreen(sealedActivity: SealedLightActivity) :
                     if (ui.signedIn && ui.allBooks.isNotEmpty()) {
                         LightBarButton.LightIcon(
                             icon = LightIcons.SEARCH,
-                            onClick = { openSearch(ui.allBooks) },
+                            onClick = { navigateTo(screenFactory = { SearchScreen(it, ui.allBooks) }) },
                             contentDescription = "Search",
                         )
                     } else {
@@ -328,13 +328,6 @@ class LibraryScreen(sealedActivity: SealedLightActivity) :
 
     private fun openPlayer(id: String, title: String, author: String?) {
         navigateTo(screenFactory = { PlayerScreen(it, id, title, author) })
-    }
-
-    /** Keyboard first; the results screen is pushed once there's a query. */
-    private fun openSearch(books: List<BookRow>) {
-        editLine(title = "Search", initial = "", submitLabel = "SEARCH") { query ->
-            if (query.isNotBlank()) navigateTo(screenFactory = { SearchScreen(it, books, query.trim()) })
-        }
     }
 
     private fun openLogin() {
